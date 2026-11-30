@@ -1,4 +1,5 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { 
   getQuizForTopic, getCurrentTopicQuestion, submitAnswer, getHint, getQuizHistory,
   createQuiz, getTeacherQuizzes, updateQuiz, deleteQuiz, startQuizByCode, submitAllAnswers,
@@ -15,6 +16,17 @@ import {
 import { authorize, protect } from '../middleware/auth';
 
 const router = express.Router();
+
+// Mounted after protect so every student has an isolated per-account bucket
+// instead of colliding on a shared campus/lab IP.
+const violationLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?._id || req.ip || 'unknown',
+  message: { success: false, error: { message: 'Violation report rate limit exceeded.' } },
+});
 
 router.use(protect);
 
@@ -51,7 +63,7 @@ router.put('/codes/:code/toggle', authorize('teacher', 'admin'), toggleQuizCode)
 router.delete('/codes/:code', authorize('teacher', 'admin'), deleteQuizCode);
 
 // Anti-cheating routes
-router.post('/attempts/:attemptId/report-violation', authorize('student'), reportViolation);
+router.post('/attempts/:attemptId/report-violation', authorize('student'), violationLimiter, reportViolation);
 router.get('/attempts/:attemptId/violations', getViolations);
 router.get('/violations/summary', authorize('teacher', 'admin'), getViolationSummary);
 router.post('/attempts/:attemptId/flag', authorize('teacher', 'admin'), flagAttempt);

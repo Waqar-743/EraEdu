@@ -74,19 +74,13 @@ app.use(pinoHttp({
 }));
 
 // ---------------------------------------------------------------------------
-// Rate limiting
+// Rate limiting (auth login/register and violation limiters live inside their
+// routers so validation/authentication runs first and campus-NAT labs are not
+// locked out by a shared IP bucket).
 // ---------------------------------------------------------------------------
-const authLoginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: { message: 'Too many login attempts. Please try again in 15 minutes.' } },
-});
-
 const faceVerifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: { message: 'Too many face verification attempts. Please try again in 15 minutes.' } },
@@ -94,46 +88,29 @@ const faceVerifyLimiter = rateLimit({
 
 const passwordResetLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 5,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return email ? `${req.ip || 'unknown'}:${email}` : (req.ip || 'unknown');
+  },
   message: { success: false, error: { message: 'Too many password reset requests. Please try again in an hour.' } },
-});
-
-const registrationLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: { message: 'Too many registration attempts. Please try again later.' } },
 });
 
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: { message: 'Too many AI requests. Please slow down.' } },
 });
 
-const violationLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 120,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => (req as any).user?._id || req.ip || 'unknown',
-  message: { success: false, error: { message: 'Violation report rate limit exceeded.' } },
-});
-
 // Apply targeted rate limits before routes
-app.use('/api/auth/login', authLoginLimiter);
-app.use('/api/auth/register', registrationLimiter);
-app.use('/api/auth/validate-picture', registrationLimiter);
 app.use('/api/auth/verify-face-login', faceVerifyLimiter);
 app.use('/api/auth/forgot-password', passwordResetLimiter);
 app.use('/api/auth/reset-password', passwordResetLimiter);
 app.use('/api/ai', aiLimiter);
-app.use('/api/quizzes/attempts', violationLimiter);
 
 // ---------------------------------------------------------------------------
 // Routes

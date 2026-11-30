@@ -74,11 +74,14 @@ export const protect = async (req: Request, res: Response, next: NextFunction) =
   next();
 };
 
+const withIndefiniteArticle = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
+
 export const authorize = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => {
   if (!req.user) return deny(res, 401, 'AUTH_REQUIRED', 'Not authorized. Sign in to continue.');
   if (!roles.includes(req.user.role)) {
+    const requiredText = roles.length ? withIndefiniteArticle(roles.join(' or ')) : 'an authorized';
     return deny(res, 403, 'ROLE_FORBIDDEN',
-      `You are signed in as a ${req.user.role}. This action requires a ${roles.join(' or ')} account.`,
+      `You are signed in as ${withIndefiniteArticle(req.user.role)}. This action requires ${requiredText} account.`,
       { currentRole: req.user.role, requiredRoles: roles });
   }
   next();

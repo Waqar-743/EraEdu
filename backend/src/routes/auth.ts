@@ -47,6 +47,43 @@ const upload = multer({
 });
 
 const router = express.Router();
+
+// Key failed logins by (IP + email) and skip successful sign-ins so a 60–100
+// student classroom sharing a campus NAT IP is never locked out, while still
+// stopping credential-stuffing attacks against any single account.
+const loginAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return `${req.ip || 'unknown'}:${email || 'unknown'}`;
+  },
+  message: { success: false, error: { message: 'Too many failed login attempts for this account. Please try again in 15 minutes.' } },
+});
+
+// High per-IP ceiling protects against volumetric abuse without blocking a
+// full classroom logging in together behind one university NAT gateway.
+const loginCampusIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 250,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: { message: 'Too many login requests from this network. Please wait a few minutes and try again.' } },
+});
+
+// Runs AFTER validateBody so typos/invalid payloads return 400 and never burn
+// registration quota for other students on the same campus Wi-Fi.
+const registrationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: { message: 'Too many registration attempts from this network. Please try again later.' } },
+});
+
 const changePasswordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -56,12 +93,12 @@ const changePasswordLimiter = rateLimit({
   message: { success: false, error: { message: 'Too many password change attempts. Please try again in 15 minutes.' } },
 });
 
-// Public routes
-router.post('/register', validateBody(registerSchema), register);
-router.post('/login', validateBody(loginSchema), login);
+// Public routes (validate input before rate limiting)
+router.post('/register', validateBody(registerSchema), registrationLimiter, register);
+router.post('/login', loginCampusIpLimiter, validateBody(loginSchema), loginAccountLimiter, login);
 router.post('/forgot-password', validateBody(forgotPasswordSchema), forgotPassword);
 router.post('/reset-password', validateBody(resetPasswordSchema), resetPassword);
-router.post('/validate-picture', upload.single('profilePicture'), uploadRegistrationPicture);
+router.post('/validate-picture', registrationLimiter, upload.single('profilePicture'), uploadRegistrationPicture);
 router.post('/verify-student-otp', validateBody(studentOtpSchema), verifyStudentEmailOtp);
 router.post('/logout', logout);
 
