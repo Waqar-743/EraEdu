@@ -418,7 +418,7 @@ const TrustByDesign = () => {
   const principles = [
     { title: 'Teacher-controlled rules', copy: 'Set exam availability, assessment rules, and violation limits before a session begins.', icon: 'M5 12h14 M12 5v14' },
     { title: 'Reviewable activity', copy: 'Keep exam submissions and integrity events together for clear, informed follow-up.', icon: 'M5 12l4 4L19 6 M5 6h14' },
-    { title: 'A practical way to start', copy: 'Explore the workflow with five free assessment trials before choosing a paid plan.', icon: 'M12 5v14 M5 12h14' },
+    { title: 'Unlimited assessments', copy: 'Create and run as many quizzes and exams as your classes need without trial caps.', icon: 'M12 5v14 M5 12h14' },
   ];
   return (
     <section className="relative border-y border-primary-900/5 bg-white py-8 sm:py-10">
@@ -800,7 +800,7 @@ const Metrics = () => {
     { k: 'Privacy-aware', l: 'Designed for responsible assessment workflows' },
     { k: 'Configurable', l: 'Set rules and violation thresholds per exam' },
     { k: 'Actionable', l: 'Review clear integrity events and exam results' },
-    { k: 'Launch offer', l: 'Start with five free assessment trials' },
+    { k: 'Unlimited', l: 'Create unlimited assessments with no quiz caps' },
   ];
   return (
     <section className="bg-white py-24">
@@ -827,8 +827,8 @@ const Metrics = () => {
 const Pricing = () => {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const plans = [
-    { name: 'Explore', price: 'Free', description: 'A confident way to see how EraEdu fits your assessment workflow.', features: ['5 free assessment trials', 'AI integrity monitoring', 'Core exam analytics', 'No credit card required'], cta: 'Start 5 free trials', to: '/register' },
-    { name: 'Institution', price: 'PKR 4,999', suffix: '/ month', description: 'One monthly licence for your whole institution, not per teacher.', features: ['Institution workspace', 'Unlimited assessments', 'Detailed integrity reports', 'Priority support'], cta: 'Pay with Safepay', to: '/profile', featured: true },
+    { name: 'Educator', price: 'Free', description: 'Everything an educator needs to create, schedule, and review unlimited exams.', features: ['Unlimited assessments & quizzes', 'AI integrity monitoring', 'Per-course marks exports', 'No credit card required'], cta: 'Get started free', to: '/register' },
+    { name: 'Institution', price: 'PKR 4,999', suffix: '/ month', description: 'One monthly licence for your whole institution workspace and shared governance.', features: ['Institution workspace', 'Unlimited assessments', 'Detailed integrity reports', 'Priority support'], cta: 'Pay with Safepay', to: '/profile', featured: true },
     { name: 'Enterprise', price: 'Custom', description: 'A tailored rollout for large departments and academic networks.', features: ['Everything in Institution', 'Flexible permissions', 'Institutional analytics', 'Dedicated onboarding'], cta: 'Talk to sales', to: '/contact' },
   ];
   const startCheckout = async () => {
@@ -843,8 +843,8 @@ const Pricing = () => {
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="reveal mx-auto max-w-3xl text-center">
           <span className="eyebrow eyebrow-light">Simple pricing</span>
-          <h2 className="mt-4 font-display text-4xl tracking-tightest text-ink-900 text-balance md:text-6xl">Start with five free trials. Scale when you are ready.</h2>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-ink-500 text-pretty">Validate every feature with five complimentary assessment trials, then choose the plan that matches your classroom.</p>
+          <h2 className="mt-4 font-display text-4xl tracking-tightest text-ink-900 text-balance md:text-6xl">Unlimited assessments from day one.</h2>
+          <p className="mx-auto mt-5 max-w-2xl text-lg text-ink-500 text-pretty">Create as many quizzes and exams as your classes require, then add institutional workspace tools when you scale.</p>
         </div>
 
         <div className="mx-auto mt-16 grid max-w-6xl gap-5 lg:grid-cols-3 lg:items-stretch">
@@ -933,7 +933,7 @@ const Testimonials = () => {
 const FAQ = () => {
   const [openQuestion, setOpenQuestion] = useState<number | null>(null);
   const questions = [
-    ['What do the five free trials include?', 'Your institution can create up to five assessments on the free plan. The Institution plan unlocks unlimited assessment creation for its teachers.'],
+    ['Is there a limit on how many quizzes a teacher can create?', 'No. Teachers can create unlimited quizzes and exams for their courses without hitting any free-tier trial cap.'],
     ['Is student camera footage stored?', 'EraEdu is designed for on-device face-presence checks. The product records configured integrity events for review, not a video recording of students.'],
     ['Can teachers control monitoring rules?', 'Yes. Teachers configure exam timing, availability, course access, violation limits, and supported integrity settings while creating an exam.'],
     ['Who should choose the Institution plan?', 'Choose it when your institution needs a shared workspace, multiple teachers, unlimited assessments, and detailed integrity reporting.'],
@@ -1000,7 +1000,7 @@ const FinalCTA = () => (
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
             <Link to="/register" className="btn-island-emerald">
-              <span className="pr-1">Start free trial</span>
+              <span className="pr-1">Get started free</span>
               <span className="btn-icon-dark">
                 <Arrow />
               </span>

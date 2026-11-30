@@ -677,41 +677,6 @@ export const quizService = {
     const questions = [...(Array.isArray(data.questions) ? data.questions : []), ...bankQuestions];
     validateQuizPayload({ ...data, questions });
 
-    // An institution's teachers share one five-quiz free allowance. The
-    // database trigger (migration 018) is the authority and also protects
-    // against concurrent create requests or callers outside this API.
-    const { data: memberships, error: membershipError } = await supabase
-      .from('organization_members')
-      .select('organization_id')
-      .eq('user_id', teacherId)
-      .order('created_at', { ascending: true })
-      .limit(1);
-    if (membershipError) throw new Error(membershipError.message);
-
-    if (memberships?.[0]?.organization_id) {
-      const { data: organization, error: organizationError } = await supabase
-        .from('organizations')
-        .select('subscription_status, free_assessment_trials_used')
-        .eq('id', memberships[0].organization_id)
-        .single();
-
-      if (organizationError && isMissingColumnError(organizationError, 'free_assessment_trials_used')) {
-        const err: any = new Error('Institution trial setup is incomplete. Run migration 018_share_free_trials_by_institution.sql in Supabase, then try again.');
-        err.statusCode = 400;
-        throw err;
-      }
-      if (organizationError) throw new Error(organizationError.message);
-      if (organization?.subscription_status !== 'active' && Number(organization?.free_assessment_trials_used || 0) >= 5) {
-        // A simultaneous first request may have just committed the last free
-        // exam after our initial lookup. Its retry must still return that exam.
-        const completed = await findCreatedQuiz(teacherId, creationId);
-        if (completed) return createdQuizResponse(completed);
-        const err: any = new Error('Your institution has used its five free assessment trials. Activate the Institution plan to create more quizzes.');
-        err.statusCode = 403;
-        throw err;
-      }
-    }
-
     // Generate unique 4-digit access code
     const accessCode = await this.generateUniqueCode();
 
@@ -738,9 +703,7 @@ export const quizService = {
       .single();
 
     if (insertResult.error && creationId) {
-      // Plain INSERT intentionally rolls back BEFORE-trigger trial counters
-      // on a duplicate primary key. An upsert/DO NOTHING could charge twice.
-      // Also recover when the competing insert consumed the final free trial
+      // Recover when a competing request already committed the same keyed exam
       // or the response was lost after the database committed successfully.
       const completed = await findCreatedQuiz(teacherId, creationId);
       if (completed) return createdQuizResponse(completed);
@@ -748,8 +711,8 @@ export const quizService = {
     requireExamSettingsSchema(insertResult.error);
 
     if (insertResult.error && String(insertResult.error.message || '').includes('FREE_ASSESSMENT_TRIAL_LIMIT_REACHED')) {
-      const err: any = new Error('Your institution has used its five free assessment trials. Activate the Institution plan to create more quizzes.');
-      err.statusCode = 403;
+      const err: any = new Error('Legacy quiz trial trigger is still active in Supabase. Apply backend/migrations/035_remove_free_quiz_trial_limit.sql to enable unlimited exam creation.');
+      err.statusCode = 503;
       throw err;
     }
 
