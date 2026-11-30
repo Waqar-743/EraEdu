@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { StatCard } from '../../../components/shared';
 import api from '../../../services/api';
+import { downloadCourseMarks, type MarksExportFormat } from '../../../services/courseMarksExport';
 import toast from 'react-hot-toast';
 import {
   BarChart,
@@ -71,95 +72,55 @@ const TeacherOverview = () => {
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportCourses, setExportCourses] = useState<Array<{ _id: string; title: string }>>([]);
+  const [exportCoursesLoading, setExportCoursesLoading] = useState(false);
+  const [selectedExportCourseId, setSelectedExportCourseId] = useState('');
+  const [exportFormat, setExportFormat] = useState<MarksExportFormat>('xlsx');
+
+  const openExportModal = useCallback(async () => {
+    setExportModalOpen(true);
+    setExportCoursesLoading(true);
+    try {
+      const response = await api.get('/courses/teacher/my-courses');
+      const list = (response.data?.data || []).map((course: any) => ({
+        _id: course._id || course.id,
+        title: course.title,
+      }));
+      setExportCourses(list);
+      setSelectedExportCourseId((current) =>
+        list.some((c: { _id: string }) => c._id === current) ? current : (list[0]?._id || '')
+      );
+    } catch {
+      toast.error('Could not load your courses for export.');
+      setExportCourses([]);
+    } finally {
+      setExportCoursesLoading(false);
+    }
+  }, []);
 
   const handleExportMarks = useCallback(async () => {
+    const selectedCourse = exportCourses.find((course) => course._id === selectedExportCourseId);
+    if (!selectedCourse) {
+      toast.error('Please select a course to export.');
+      return;
+    }
+
     setExporting(true);
     try {
-      const response = await api.get('/analytics/teacher/export-marks', { responseType: 'blob' });
-      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8' });
-      const text = await blob.text();
-      const lines = text.trim().split('\n');
-      if (lines.length <= 1) {
-        toast('No completed student exams to export yet.');
+      const result = await downloadCourseMarks(selectedCourse._id, selectedCourse.title, exportFormat);
+      if (result.rowCount === 0) {
+        toast(`No completed exam submissions found for "${selectedCourse.title}" yet.`);
         return;
       }
-      // The UTF-8 marker keeps names readable when the file is opened in Excel.
-      const url = window.URL.createObjectURL(new Blob([`\uFEFF${text}`], { type: 'text/csv;charset=utf-8' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `student_marks_${new Date().toISOString().split('T')[0]}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      // Some browsers cancel a download if its URL is revoked immediately.
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
-      toast.success('Marks exported successfully!');
+      toast.success(`Exported ${selectedCourse.title} marks (${exportFormat.toUpperCase()})!`);
+      setExportModalOpen(false);
     } catch (error: any) {
-      console.error('Export failed:', error);
-
-      // Keep exporting available if a deployment still serves an older
-      // analytics route. The submissions endpoint contains the same completed
-      // marks and is already used by the teacher submissions screen.
-      try {
-        const fallbackResponse = await api.get('/quizzes/teacher/submissions');
-        const submissions = fallbackResponse.data?.data || [];
-
-        if (submissions.length === 0) {
-          toast('No completed student exams to export yet.');
-          return;
-        }
-
-        const escapeField = (value: unknown) => {
-          const field = String(value ?? '');
-          return /[",\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field;
-        };
-        const rows = submissions.map((submission: any) => [
-          escapeField(submission.studentName),
-          escapeField(submission.studentEmail),
-          escapeField(submission.quizTitle),
-          escapeField(submission.score),
-          escapeField(submission.maxScore),
-          escapeField(submission.percentage),
-          escapeField(submission.completedAt ? new Date(submission.completedAt).toISOString().split('T')[0] : 'N/A'),
-        ].join(','));
-        const fallbackCsv = [[
-          'Student Name', 'Student Email', 'Exam Name', 'Marks Obtained',
-          'Total Marks', 'Percentage (%)', 'Submitted Date',
-        ].join(','), ...rows].join('\n');
-        const fallbackUrl = window.URL.createObjectURL(new Blob([`\uFEFF${fallbackCsv}`], { type: 'text/csv;charset=utf-8' }));
-        const fallbackLink = document.createElement('a');
-        fallbackLink.href = fallbackUrl;
-        fallbackLink.setAttribute('download', `student_marks_${new Date().toISOString().split('T')[0]}.csv`);
-        document.body.appendChild(fallbackLink);
-        fallbackLink.click();
-        fallbackLink.remove();
-        window.setTimeout(() => window.URL.revokeObjectURL(fallbackUrl), 1000);
-        toast.success('Marks exported successfully!');
-        return;
-      } catch (fallbackError) {
-        console.error('Submission export fallback failed:', fallbackError);
-      }
-
-      let message = 'Failed to export marks. Please try again.';
-      const errorBlob = error.response?.data;
-
-      // Axios returns error responses as Blobs when responseType is "blob".
-      if (errorBlob instanceof Blob) {
-        try {
-          const payload = JSON.parse(await errorBlob.text());
-          message = payload?.message || payload?.error?.message || message;
-        } catch {
-          // Keep the safe fallback message when the response is not JSON.
-        }
-      } else {
-        message = error.response?.data?.message || error.response?.data?.error?.message || message;
-      }
-
-      toast.error(message);
+      toast.error(error?.message || 'Failed to export marks. Please try again.');
     } finally {
       setExporting(false);
     }
-  }, []);
+  }, [exportCourses, exportFormat, selectedExportCourseId]);
 
   const difficultyDistribution = [
     { name: 'Beginner', value: 35, color: 'var(--color-chart-primary-600)' },
@@ -258,7 +219,7 @@ const TeacherOverview = () => {
             {/* CTA cluster */}
             <div className="flex flex-wrap items-center gap-2.5">
               <button
-                onClick={handleExportMarks}
+                onClick={() => void openExportModal()}
                 disabled={exporting}
                 className="
                   group inline-flex items-center gap-2 rounded-full
@@ -568,6 +529,94 @@ const TeacherOverview = () => {
           </div>
         </div>
       </section>
+
+      {exportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="export-marks-title" className="w-full max-w-md rounded-2xl border border-ink-200 bg-white p-6 shadow-xl">
+            <h3 id="export-marks-title" className="font-display text-lg font-semibold text-ink-900">
+              Export Course Marks
+            </h3>
+            <p className="mt-1 text-sm text-ink-500">
+              Select a single course to download its student marks. Each export contains only the chosen course.
+            </p>
+
+            <div className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="export-course-select" className="block text-sm font-medium text-ink-700 mb-1">
+                  Course
+                </label>
+                {exportCoursesLoading ? (
+                  <p className="text-sm text-ink-500 py-2">Loading your courses…</p>
+                ) : exportCourses.length === 0 ? (
+                  <p className="rounded-lg border border-ink-200 bg-ink-50 p-3 text-sm text-ink-600">
+                    You do not have any courses yet.
+                  </p>
+                ) : (
+                  <select
+                    id="export-course-select"
+                    value={selectedExportCourseId}
+                    onChange={(e) => setSelectedExportCourseId(e.target.value)}
+                    className="w-full rounded-lg border border-ink-300 px-3 py-2 text-sm text-ink-900 focus:border-primary-500 focus:ring-2 focus:ring-primary-500"
+                  >
+                    {exportCourses.map((course) => (
+                      <option key={course._id} value={course._id}>
+                        {course.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <span className="block text-sm font-medium text-ink-700 mb-2">File Format</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExportFormat('xlsx')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      exportFormat === 'xlsx'
+                        ? 'border-primary-600 bg-primary-50 text-primary-700'
+                        : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
+                    }`}
+                  >
+                    Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExportFormat('csv')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      exportFormat === 'csv'
+                        ? 'border-primary-600 bg-primary-50 text-primary-700'
+                        : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
+                    }`}
+                  >
+                    CSV (.csv)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3 border-t border-ink-100 pt-4">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => setExportModalOpen(false)}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-ink-600 hover:text-ink-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={exporting || exportCoursesLoading || !selectedExportCourseId}
+                onClick={() => void handleExportMarks()}
+                className="rounded-lg bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-800 disabled:opacity-50"
+              >
+                {exporting ? 'Exporting…' : `Download ${exportFormat.toUpperCase()}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

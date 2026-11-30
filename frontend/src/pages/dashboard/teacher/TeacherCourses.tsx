@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DataTable } from '../../../components/shared';
 import api from '../../../services/api';
+import { downloadCourseMarks, type MarksExportFormat } from '../../../services/courseMarksExport';
 import { useAuthStore } from '../../../store/authStore';
 import toast from 'react-hot-toast';
 import { parseCourseCapacity } from '../../../utils/courseCapacity';
@@ -14,6 +15,7 @@ import {
   EyeIcon,
   UserGroupIcon,
   ClipboardDocumentIcon,
+  ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline';
 
 interface TeacherCourse {
@@ -58,6 +60,25 @@ const TeacherCourses = () => {
     title: '', description: '', category: 'Other', difficulty: 'Beginner', maxStudents: '', isPublished: false,
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [exportCourse, setExportCourse] = useState<TeacherCourse | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<MarksExportFormat | null>(null);
+
+  const handleExportCourseMarks = async (course: TeacherCourse, format: MarksExportFormat) => {
+    setExportingFormat(format);
+    try {
+      const result = await downloadCourseMarks(course._id, course.title, format);
+      if (result.rowCount === 0) {
+        toast(`No completed exam submissions found for "${course.title}" yet.`);
+        return;
+      }
+      toast.success(`Exported ${course.title} marks (${format.toUpperCase()})!`);
+      setExportCourse(null);
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to export course marks.');
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   useEffect(() => {
     fetchCourses();
@@ -266,6 +287,13 @@ const TeacherCourses = () => {
             <EyeIcon className="h-5 w-5" />
           </button>
           <button
+            onClick={() => setExportCourse(course)}
+            className="p-1.5 text-ink-500 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
+            title="Export Course Marks (Excel / CSV)"
+          >
+            <ArrowDownTrayIcon className="h-5 w-5" />
+          </button>
+          <button
             onClick={() => openEditModal(course)}
             className="p-1.5 text-ink-500 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
             title="Edit"
@@ -426,6 +454,50 @@ const TeacherCourses = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Export Course Marks Modal */}
+      {exportCourse && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="course-export-title" className="bg-white rounded-2xl border border-ink-200 p-6 max-w-md w-full shadow-xl">
+            <h3 id="course-export-title" className="font-display text-lg font-semibold text-ink-900">
+              Export Marks — {exportCourse.title}
+            </h3>
+            <p className="mt-1 text-sm text-ink-500">
+              Download student marks exclusively for <span className="font-medium text-ink-700">{exportCourse.title}</span>.
+            </p>
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={() => void handleExportCourseMarks(exportCourse, 'xlsx')}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-800 disabled:opacity-50"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
+                {exportingFormat === 'xlsx' ? 'Exporting…' : 'Excel (.xlsx)'}
+              </button>
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={() => void handleExportCourseMarks(exportCourse, 'csv')}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-ink-300 bg-white px-4 py-2.5 text-sm font-semibold text-ink-700 hover:bg-ink-50 disabled:opacity-50"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
+                {exportingFormat === 'csv' ? 'Exporting…' : 'CSV (.csv)'}
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end border-t border-ink-100 pt-3">
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={() => setExportCourse(null)}
+                className="px-4 py-1.5 text-sm font-medium text-ink-600 hover:text-ink-800 disabled:opacity-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
