@@ -26,7 +26,7 @@ const AuthLayout = () => {
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="theme-surface py-8 px-4 shadow sm:rounded-lg sm:px-10">
+        <div className="theme-surface py-8 px-6 rounded-2xl border border-ink-200/80 shadow-soft sm:px-10">
           <Outlet />
         </div>
       </div>

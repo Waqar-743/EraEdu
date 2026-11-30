@@ -27,17 +27,17 @@ const QuizStartPage: React.FC = () => {
       <CameraPermissionModal isOpen={showCamera} onCancel={() => setShowCamera(false)}
         onAllow={() => { setShowCamera(false); handleStart(); }} showAwayLimit={false} />
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10 text-center">
-          <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-primary-100 mb-4">
-            <PlayIcon className="h-6 w-6 text-primary-600" aria-hidden="true" />
+        <div className="bg-white py-8 px-6 rounded-2xl border border-ink-200 shadow-soft sm:px-10 text-center">
+          <div className="mx-auto flex items-center justify-center h-14 w-14 rounded-2xl bg-primary-100 ring-1 ring-primary-200 mb-4">
+            <PlayIcon className="h-6 w-6 text-primary-700" aria-hidden="true" />
           </div>
-          <h2 className="text-2xl font-bold text-ink-900 mb-2">Ready to Start?</h2>
-          <p className="text-ink-500 mb-6">
+          <h2 className="font-display text-2xl font-bold text-ink-900 mb-2">Ready to Start?</h2>
+          <p className="text-sm text-ink-600 mb-6">
             You are about to start the published exam for this topic. Your questions will be saved for this attempt.
           </p>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative mb-4" role="alert">
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm relative mb-4" role="alert">
               <span className="block sm:inline">{error}</span>
             </div>
           )}
@@ -45,7 +45,7 @@ const QuizStartPage: React.FC = () => {
           <button
             onClick={() => setShowCamera(true)}
             disabled={loading}
-            className={`w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white 
+            className={`w-full flex justify-center py-2.5 px-4 border border-transparent rounded-xl shadow-sm text-sm font-semibold text-white transition-colors
               ${loading ? 'bg-primary-400 cursor-not-allowed' : 'bg-primary-700 hover:bg-primary-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500'}`}
           >
             {loading ? (
@@ -63,7 +63,7 @@ const QuizStartPage: React.FC = () => {
           
           <button
             onClick={() => navigate(-1)}
-            className="mt-4 w-full flex justify-center py-2 px-4 border border-ink-300 rounded-md shadow-sm text-sm font-medium text-ink-700 bg-white hover:bg-ink-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
+            className="mt-3 w-full flex justify-center py-2.5 px-4 border border-ink-300 rounded-xl shadow-sm text-sm font-medium text-ink-700 bg-white hover:bg-ink-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
           >
             Cancel
           </button>

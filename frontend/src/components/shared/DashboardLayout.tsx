@@ -312,7 +312,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ role }) => {
                         onClick={() => setShowNotifications(false)}
                         className="block border-t border-ink-900/5 px-4 py-3 text-center text-sm font-medium text-primary-700 hover:bg-ink-50/60 transition-colors"
                       >
-                        Join a Exam →
+                        Join an Exam →
                       </Link>
                     )}
                   </div>

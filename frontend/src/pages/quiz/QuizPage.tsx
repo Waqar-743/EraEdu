@@ -144,7 +144,7 @@ const QuizPage: React.FC = () => {
           {monitoring.violationCount > 0 && ` Recorded violations: ${monitoring.violationCount}.`}</p>
 
         {/* Question Card */}
-        <div className="bg-white shadow sm:rounded-lg overflow-hidden">
+        <div className="bg-white border border-ink-200 shadow-sm rounded-2xl overflow-hidden">
           <div className="px-4 py-5 sm:p-6">
             <h3 className="text-lg leading-6 font-medium text-ink-900 mb-4">
               {currentQuestion.content}

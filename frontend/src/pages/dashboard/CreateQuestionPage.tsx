@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FiPlus, FiCheck, FiArrowLeft } from 'react-icons/fi';
+import { PlusIcon, CheckIcon, ArrowLeftIcon } from '@heroicons/react/24/outline';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 
@@ -77,20 +77,20 @@ const CreateQuestionPage = () => {
     <div className="max-w-3xl mx-auto px-4 py-8">
       <button
         onClick={() => navigate(-1)}
-        className="flex items-center text-ink-600 hover:text-ink-900 mb-6"
+        className="inline-flex items-center gap-2 text-sm font-medium text-ink-600 hover:text-ink-900 mb-6 transition-colors"
       >
-        <FiArrowLeft className="mr-2" />
+        <ArrowLeftIcon className="h-4 w-4" />
         Back
       </button>
 
-      <h1 className="text-2xl font-bold text-ink-900 mb-6">Create New Question</h1>
+      <h1 className="font-display text-2xl font-bold text-ink-900 mb-6">Create New Question</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Question Type Selection */}
-        <div className="bg-white shadow rounded-lg p-6">
-          <h2 className="text-lg font-medium text-ink-900 mb-4">Step 1: Question Type</h2>
-          <div className="flex space-x-4">
-            <label className="flex items-center">
+        <div className="bg-white border border-ink-200 shadow-sm rounded-xl p-6">
+          <h2 className="text-base font-semibold text-ink-900 mb-4">Step 1: Question Type</h2>
+          <div className="flex flex-wrap gap-6">
+            <label className="flex items-center cursor-pointer">
               <input
                 type="radio"
                 name="questionType"
@@ -101,7 +101,7 @@ const CreateQuestionPage = () => {
               />
               <span className="ml-2 text-sm text-ink-700">Multiple Choice (MCQ)</span>
             </label>
-            <label className="flex items-center">
+            <label className="flex items-center cursor-pointer">
               <input
                 type="radio"
                 name="questionType"
@@ -116,8 +116,8 @@ const CreateQuestionPage = () => {
         </div>
 
         {/* Question Details */}
-        <div className="bg-white shadow rounded-lg p-6">
-          <h2 className="text-lg font-medium text-ink-900 mb-4">Step 2: Question Details</h2>
+        <div className="bg-white border border-ink-200 shadow-sm rounded-xl p-6">
+          <h2 className="text-base font-semibold text-ink-900 mb-4">Step 2: Question</h2>
           
           {/* Question Text */}
           <div className="mb-4">
@@ -128,19 +128,19 @@ const CreateQuestionPage = () => {
               value={questionText}
               onChange={(e) => setQuestionText(e.target.value)}
               rows={3}
-              className="w-full px-3 py-2 border border-ink-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+              className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
               placeholder="Enter your question here..."
             />
           </div>
 
           {/* Difficulty */}
-          <div className="mb-4">
+          <div className={questionType === 'multipleChoice' ? 'mb-4' : ''}>
             <label className="block text-sm font-medium text-ink-700 mb-1">
               Difficulty Level
             </label>
             <div className="flex space-x-4">
               {(['Easy', 'Medium', 'Hard'] as Difficulty[]).map((level) => (
-                <label key={level} className="flex items-center">
+                <label key={level} className="flex items-center cursor-pointer">
                   <input
                     type="radio"
                     name="difficulty"
@@ -157,7 +157,7 @@ const CreateQuestionPage = () => {
 
           {/* MCQ Options */}
           {questionType === 'multipleChoice' && (
-            <div className="mb-4">
+            <div>
               <label className="block text-sm font-medium text-ink-700 mb-2">
                 Answer Options
               </label>
@@ -176,18 +176,18 @@ const CreateQuestionPage = () => {
                       type="text"
                       value={option}
                       onChange={(e) => handleOptionChange(index, e.target.value)}
-                      className="flex-1 px-3 py-2 border border-ink-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+                      className="flex-1 px-3 py-2 border border-ink-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                       placeholder={`Option ${String.fromCharCode(65 + index)}`}
                     />
                     {correctAnswerIndex === index && (
-                      <span className="text-green-600 text-sm flex items-center">
-                        <FiCheck className="mr-1" /> Correct
+                      <span className="text-green-600 text-sm flex items-center gap-1 font-medium">
+                        <CheckIcon className="h-4 w-4" /> Correct
                       </span>
                     )}
                   </div>
                 ))}
               </div>
-              <p className="text-sm text-ink-500 mt-2">
+              <p className="text-xs text-ink-500 mt-2">
                 Select the radio button next to the correct answer
               </p>
             </div>
@@ -195,23 +195,23 @@ const CreateQuestionPage = () => {
         </div>
 
         {/* Actions */}
-        <div className="flex justify-end space-x-3">
+        <div className="flex justify-end gap-3">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="px-4 py-2 border border-ink-300 rounded-md text-ink-700 hover:bg-ink-50"
+            className="px-4 py-2 border border-ink-300 rounded-lg text-sm font-medium text-ink-700 bg-white hover:bg-ink-50 transition-colors"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2 bg-primary-700 text-white rounded-md hover:bg-primary-800 disabled:opacity-50 flex items-center"
+            className="px-4 py-2 bg-primary-700 text-white text-sm font-semibold rounded-lg hover:bg-primary-800 disabled:opacity-50 inline-flex items-center gap-2 transition-colors"
           >
             {loading ? (
-              <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2" />
+              <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
             ) : (
-              <FiPlus className="mr-2" />
+              <PlusIcon className="h-4 w-4" />
             )}
             Save Question
           </button>

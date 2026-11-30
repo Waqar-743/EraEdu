@@ -66,27 +66,27 @@ const TopicPage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <div className="bg-white shadow overflow-hidden sm:rounded-lg">
-        <div className="px-4 py-5 sm:px-6 border-b border-ink-200">
-          <h1 className="text-3xl font-bold text-ink-900">{topic.title}</h1>
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="bg-white border border-ink-200 shadow-sm overflow-hidden rounded-2xl">
+        <div className="px-6 py-5 border-b border-ink-200">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink-900">{topic.title}</h1>
           {topic.difficulty && <p className="mt-1 max-w-2xl text-sm text-ink-500">
-            Difficulty: <span className="font-medium text-primary-600">{topic.difficulty}</span>
+            Difficulty: <span className="font-medium text-primary-700">{topic.difficulty}</span>
           </p>}
         </div>
         
-        <div className="px-4 py-5 sm:px-6 prose prose-indigo max-w-none">
-          <div className="text-ink-700 whitespace-pre-wrap">
+        <div className="px-6 py-6 prose max-w-none">
+          <div className="text-ink-700 leading-relaxed whitespace-pre-wrap">
             {topic.content || topic.description || 'No study material has been added to this topic yet.'}
           </div>
         </div>
 
-        <div className="px-4 py-5 sm:px-6 bg-ink-50 border-t border-ink-200 flex justify-end">
+        <div className="px-6 py-4 bg-ink-50 border-t border-ink-200 flex justify-end">
           <Link
             to={`/quiz/start/${topic._id}`}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-primary-700 hover:bg-primary-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
+            className="inline-flex items-center px-4 py-2.5 border border-transparent text-sm font-semibold rounded-lg shadow-sm text-white bg-primary-700 hover:bg-primary-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
           >
-            <CheckCircleIcon className="-ml-1 mr-2 h-5 w-5" aria-hidden="true" />
+            <CheckCircleIcon className="-ml-0.5 mr-2 h-5 w-5" aria-hidden="true" />
             Take Exam for this Topic
           </Link>
         </div>

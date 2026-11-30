@@ -37,7 +37,7 @@ const DashboardPage: React.FC = () => {
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="bg-white overflow-hidden shadow rounded-lg">
+        <div className="bg-white overflow-hidden border border-ink-200 shadow-sm rounded-2xl">
           <div className="p-5">
             <div className="flex items-center">
               <div className="flex-shrink-0">
@@ -53,7 +53,7 @@ const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white overflow-hidden shadow rounded-lg">
+        <div className="bg-white overflow-hidden border border-ink-200 shadow-sm rounded-2xl">
           <div className="p-5">
             <div className="flex items-center">
               <div className="flex-shrink-0">
@@ -69,7 +69,7 @@ const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white overflow-hidden shadow rounded-lg">
+        <div className="bg-white overflow-hidden border border-ink-200 shadow-sm rounded-2xl">
           <div className="p-5">
             <div className="flex items-center">
               <div className="flex-shrink-0">
@@ -85,7 +85,7 @@ const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white overflow-hidden shadow rounded-lg">
+        <div className="bg-white overflow-hidden border border-ink-200 shadow-sm rounded-2xl">
           <div className="p-5">
             <div className="flex items-center">
               <div className="flex-shrink-0">
@@ -103,7 +103,7 @@ const DashboardPage: React.FC = () => {
       </div>
 
       {/* Recent Courses */}
-      <div className="bg-white shadow sm:rounded-lg">
+      <div className="bg-white border border-ink-200 shadow-sm rounded-2xl overflow-hidden">
         <div className="px-4 py-5 sm:px-6 flex justify-between items-center">
           <h3 className="text-lg leading-6 font-medium text-ink-900">My Courses</h3>
           <Link to="/courses" className="text-sm font-medium text-primary-600 hover:text-primary-500">
