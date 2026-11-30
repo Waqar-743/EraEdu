@@ -76,19 +76,38 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ role }) => {
   const sidebarItems = role === 'admin' ? adminItems : role === 'teacher' ? teacherItems : studentItems;
 
   useEffect(() => {
+    let disposed = false;
+    let timer: number | undefined;
     const fetchNotifications = async () => {
+      if (disposed || document.visibilityState === 'hidden') return;
       try {
         const response = await api.get('/notifications');
+        if (disposed) return;
         const notifs = response.data.data || [];
         setNotifications(notifs);
         setUnreadCount(notifs.filter((n: Notification) => !n.is_read).length);
+        window.dispatchEvent(new CustomEvent('eraedu:notifications-updated', { detail: notifs }));
       } catch (error) {
         console.error('Error fetching notifications:', error);
       }
     };
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
+    const schedule = () => {
+      if (disposed) return;
+      const jitter = Math.floor(Math.random() * 10000);
+      timer = window.setTimeout(() => {
+        void fetchNotifications().finally(schedule);
+      }, 60000 + jitter);
+    };
+    void fetchNotifications().finally(schedule);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void fetchNotifications();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   useEffect(() => {

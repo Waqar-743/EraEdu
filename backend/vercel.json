@@ -1,5 +1,8 @@
 {
   "version": 2,
+  "regions": [
+    "bom1"
+  ],
   "env": {
     "GITHUB_PAGES_ORIGIN": "https://muhammadayantoorie-creator.github.io",
     "ALLOWED_ORIGINS": "https://waqar-743.github.io"

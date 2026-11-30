@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
@@ -83,8 +83,22 @@ const StudentOverview = () => {
     }
   }, []);
 
-  useLiveRefresh(fetchAnalytics);
-  useLiveRefresh(fetchNotifications, { intervalMs: 10000 });
+  useLiveRefresh(fetchAnalytics, { intervalMs: 60000 });
+
+  // Share the single notification poll from DashboardLayout instead of
+  // issuing a duplicate /notifications call every 10 seconds per student.
+  useEffect(() => {
+    void fetchNotifications();
+    const onNotificationsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (Array.isArray(detail)) {
+        setNotifications(detail);
+        setNotifLoading(false);
+      }
+    };
+    window.addEventListener('eraedu:notifications-updated', onNotificationsUpdated);
+    return () => window.removeEventListener('eraedu:notifications-updated', onNotificationsUpdated);
+  }, [fetchNotifications]);
 
   if (analyticsLoading) {
     return (

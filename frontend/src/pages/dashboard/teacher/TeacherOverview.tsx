@@ -202,8 +202,8 @@ const TeacherOverview = () => {
     }
   }, []);
 
-  useLiveRefresh(fetchTeacherStats);
-  useLiveRefresh(fetchActivity, { intervalMs: 30000 });
+  useLiveRefresh(fetchTeacherStats, { intervalMs: 45000 });
+  useLiveRefresh(fetchActivity, { intervalMs: 60000 });
 
   if (loading) {
     return (
