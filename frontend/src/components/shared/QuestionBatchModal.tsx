@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 type TopicOption = { _id: string; title: string; courseName?: string };
 export type BankQuestion = {
   _id: string; text: string; options: string[]; correctAnswer: number | null;
-  difficulty: string; topicId: string | null; explanation?: string; topicName?: string;
+  difficulty: string; topicId: string | null; topicName?: string;
   courseName?: string; questionType?: string; correctAnswers?: string[]; answerText?: string;
 };
 type Draft = {
@@ -15,13 +15,11 @@ type Draft = {
   questionType: 'multipleChoice' | 'shortAnswer';
   options: string[];
   correctAnswer: number;
-  acceptedAnswers: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
-  explanation: string;
 };
 const newDraft = (topicId: string): Draft => ({
   id: crypto.randomUUID(), topicId, questionText: '', questionType: 'multipleChoice',
-  options: ['', '', '', ''], correctAnswer: 0, acceptedAnswers: '', difficulty: 'Medium', explanation: '',
+  options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium',
 });
 
 export default function QuestionBatchModal({ topics, initialTopicId, editingQuestion, onClose, onSaved }: {
@@ -32,8 +30,7 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
     questionType: editingQuestion.questionType === 'shortAnswer' ? 'shortAnswer' : 'multipleChoice',
     options: editingQuestion.options.length ? editingQuestion.options : ['', '', '', ''],
     correctAnswer: editingQuestion.correctAnswer ?? 0,
-    acceptedAnswers: (editingQuestion.correctAnswers || (editingQuestion.answerText ? [editingQuestion.answerText] : [])).join('\n'),
-    difficulty: editingQuestion.difficulty as Draft['difficulty'], explanation: editingQuestion.explanation || '',
+    difficulty: editingQuestion.difficulty as Draft['difficulty'],
   }] : [newDraft(initialTopicId)]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,15 +55,14 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
     event.preventDefault();
     if (pending.current) return;
     setError(null);
-    const questions = drafts.map(({ acceptedAnswers, ...draft }) => ({
+    const questions = drafts.map((draft) => ({
       ...draft,
       questionText: draft.questionText.trim(),
       options: draft.questionType === 'multipleChoice' ? draft.options.map(option => option.trim()) : [],
-      correctAnswers: draft.questionType === 'shortAnswer' ? acceptedAnswers.split('\n').map(answer => answer.trim()).filter(Boolean) : [],
+      correctAnswers: [],
     }));
     const invalid = questions.findIndex(question => !question.questionText || (!editingQuestion && !question.topicId)
-      || (question.questionType === 'multipleChoice' && question.options.some(option => !option))
-      || (question.questionType === 'shortAnswer' && !question.correctAnswers.length));
+      || (question.questionType === 'multipleChoice' && question.options.some(option => !option)));
     if (invalid >= 0) { setError(`Complete question ${invalid + 1} before saving.`); return; }
     pending.current = true;
     setSaving(true);
@@ -120,18 +116,13 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
             <label className="mt-4 block text-sm text-ink-700">Question text
               <textarea required maxLength={10000} rows={2} value={draft.questionText} onChange={event => update(draft.id, { questionText: event.target.value })} className="input-field mt-1" />
             </label>
-            {draft.questionType === 'multipleChoice' ? <fieldset className="mt-4 space-y-2">
+            {draft.questionType === 'multipleChoice' && <fieldset className="mt-4 space-y-2">
               <legend className="mb-2 text-sm text-ink-700">Options — select the correct answer</legend>
               {draft.options.map((option, optionIndex) => <div key={optionIndex} className="flex items-center gap-3">
                 <input type="radio" name={`answer-${draft.id}`} checked={draft.correctAnswer === optionIndex} onChange={() => update(draft.id, { correctAnswer: optionIndex })} aria-label={`Correct option ${optionIndex + 1}`} />
                 <input required maxLength={2000} value={option} onChange={event => update(draft.id, { options: draft.options.map((value, i) => i === optionIndex ? event.target.value : value) })} aria-label={`Option ${optionIndex + 1}`} placeholder={`Option ${optionIndex + 1}`} className="input-field" />
               </div>)}
-            </fieldset> : <label className="mt-4 block text-sm text-ink-700">Accepted answers (one per line)
-              <textarea required rows={3} value={draft.acceptedAnswers} onChange={event => update(draft.id, { acceptedAnswers: event.target.value })} className="input-field mt-1" />
-            </label>}
-            <label className="mt-4 block text-sm text-ink-700">Explanation (optional)
-              <textarea maxLength={10000} rows={2} value={draft.explanation} onChange={event => update(draft.id, { explanation: event.target.value })} className="input-field mt-1" />
-            </label>
+            </fieldset>}
             {!editingQuestion && index < drafts.length - 1 && drafts.length < 100 && (
               <div className="mt-3 flex justify-end border-t border-ink-200/70 pt-3">
                 <button type="button" onClick={() => insertDraftAfter(index)} className="rounded-lg border border-primary-200 bg-white px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50">

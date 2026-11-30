@@ -40,8 +40,8 @@ export const questionService = {
         question_type: input.questionType,
         options,
         correct_answer: correctAnswer,
-        correct_answers: input.correctAnswers || [],
-        explanation: input.explanation || '',
+        correct_answers: isShort ? (input.correctAnswers || []) : [],
+        explanation: '',
         difficulty: input.difficulty,
         created_by: input.createdBy
       }])
@@ -125,7 +125,7 @@ export const questionService = {
       updateData.correct_answer = answerIndex(updates.correctAnswer ?? existing.correct_answer, updates.options || existing.options || []);
     }
     if (updates.correctAnswers) updateData.correct_answers = updates.correctAnswers;
-    if (updates.explanation !== undefined) updateData.explanation = updates.explanation;
+    updateData.explanation = '';
     if (updates.difficulty) updateData.difficulty = updates.difficulty;
 
     const { data, error } = await supabase

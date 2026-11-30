@@ -22,11 +22,11 @@ function setup(question: any = {}, error: any = null) {
   return { stored, write };
 }
 beforeEach(() => mockFrom.mockReset());
-test.each([0, 'Alpha', 'Beta'])('question creation stores an integer option index for %s', async answer => {
+test.each([0, 'Alpha', 'Beta'])('question creation stores an integer option index for %s and strips extra explanation details', async answer => {
   const { stored, write } = setup();
   await questionService.createQuestion({ ...input, correctAnswer: answer });
   expect(stored.correct_answer).toBe(answer === 'Beta' ? 1 : 0);
-  expect(stored.explanation).toBe('Explanation');
+  expect(stored.explanation).toBe('');
   expect(write.mock.calls[0][0][0]).not.toHaveProperty('hint');
 });
 test.each([-1, 3, 'Not an option'])('invalid correct answers fail before any write (%s)', async answer => {
@@ -34,16 +34,16 @@ test.each([-1, 3, 'Not an option'])('invalid correct answers fail before any wri
   await expect(questionService.createQuestion({ ...input, correctAnswer: answer })).rejects.toMatchObject({ statusCode: 400 });
   expect(write).not.toHaveBeenCalled();
 });
-test('editing can select the first answer and clear an explanation', async () => {
+test('editing can select the first answer and clears any legacy explanation', async () => {
   const { stored } = setup({ explanation: 'Old explanation' });
-  await questionService.updateQuestion('question', { correctAnswer: 0, explanation: '' }, 'teacher', 'teacher');
+  await questionService.updateQuestion('question', { correctAnswer: 0 }, 'teacher', 'teacher');
   expect(stored.correct_answer).toBe(0);
   expect(stored.explanation).toBe('');
 });
-test('short answers keep their accepted answers and use nullable integer answer storage', async () => {
+test('short answers allow teacher-graded question-only storage without extra explanation details', async () => {
   const { stored } = setup();
-  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: ['Answer'], correctAnswer: undefined });
-  expect(stored).toMatchObject({ correct_answer: null, correct_answers: ['Answer'], options: [], explanation: 'Explanation' });
+  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: [], correctAnswer: undefined });
+  expect(stored).toMatchObject({ correct_answer: null, correct_answers: [], options: [], explanation: '' });
 });
 test.each([
   [{ explanation: 'Canonical' }, 'Canonical'],

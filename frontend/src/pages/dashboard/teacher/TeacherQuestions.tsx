@@ -151,7 +151,7 @@ const TeacherQuestions = () => {
       render: (q: QuestionWithMeta) => (
         <div className="flex items-center gap-1 text-green-600">
           <CheckCircleIcon className="h-4 w-4" />
-          <span className="max-w-xs truncate text-sm">{q.questionType === 'shortAnswer' ? (q.correctAnswers?.join(', ') || q.answerText) : `Option ${(q.correctAnswer ?? 0) + 1}`}</span>
+          <span className="max-w-xs truncate text-sm">{q.questionType === 'shortAnswer' ? (q.correctAnswers?.length ? q.correctAnswers.join(', ') : (q.answerText || 'Teacher graded')) : `Option ${(q.correctAnswer ?? 0) + 1}`}</span>
         </div>
       ),
     },

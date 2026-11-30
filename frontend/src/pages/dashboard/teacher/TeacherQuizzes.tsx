@@ -62,7 +62,6 @@ interface QuestionItem {
   options: string[];
   correctAnswer: number;
   difficulty: string;
-  explanation?: string;
   timeLimit: number; // in seconds
   answerText?: string;
 }
@@ -125,7 +124,7 @@ const TeacherQuizzes = () => {
     questionTitle: '',
     questionScheduledStart: '',
     questions: [
-      { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
+      { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', timeLimit: 60, answerText: '' }
     ] as QuestionItem[],
   });
 
@@ -259,7 +258,7 @@ const TeacherQuizzes = () => {
           timeLimit: q.timeLimit || 60,
           answerText: q.answerText || ''
         })) : [
-          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
+          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', timeLimit: 60, answerText: '' }
         ],
       });
     } else {
@@ -276,7 +275,7 @@ const TeacherQuizzes = () => {
         questionTitle: '',
         questionScheduledStart: '',
         questions: [
-          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
+          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', timeLimit: 60, answerText: '' }
         ],
       });
     }
@@ -304,7 +303,6 @@ const TeacherQuizzes = () => {
     options: ['', '', '', ''],
     correctAnswer: 0,
     difficulty: 'Medium',
-    explanation: '',
     timeLimit: 60,
     answerText: '',
   });
@@ -915,13 +913,13 @@ const TeacherQuizzes = () => {
                         value={question.text}
                         onChange={(e) => updateQuestion(qIndex, 'text', e.target.value)}
                         rows={2}
-                        className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 mb-3"
+                        className={`w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500${formMode === 'quiz' ? ' mb-3' : ''}`}
                         placeholder="Enter question text"
                         required
                       />
 
-                      {formMode === 'quiz' ? (
-                        <div className="space-y-2 mb-3">
+                      {formMode === 'quiz' && (
+                        <div className="space-y-2">
                           {question.options.map((option, oIndex) => (
                             <div key={oIndex} className="flex items-center gap-2">
                               <input
@@ -945,19 +943,7 @@ const TeacherQuizzes = () => {
                             </div>
                           ))}
                         </div>
-                      ) : (
-                        <div className="mb-3 p-3 bg-primary-50 border border-primary-200 rounded-lg text-xs text-primary-700">
-                          Students will type their own answer. You will grade their submissions manually from the Submissions page.
-                        </div>
                       )}
-
-                      <input
-                        type="text"
-                        value={question.explanation || ''}
-                        onChange={(e) => updateQuestion(qIndex, 'explanation', e.target.value)}
-                        className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                        placeholder="Explanation (optional)"
-                      />
                       {qIndex < formData.questions.length - 1 && (
                         <div className="mt-3 flex justify-end border-t border-ink-200/70 pt-3">
                           <button

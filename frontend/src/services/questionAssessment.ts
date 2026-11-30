@@ -8,7 +8,6 @@ interface QuestionAssessmentDraft {
   questions: {
     text: string;
     difficulty: string;
-    explanation?: string;
     timeLimit: number;
   }[];
 }
@@ -70,7 +69,6 @@ export function buildQuestionAssessmentPayload(
       correctAnswer: -1,
       questionType: 'shortAnswer',
       difficulty: question.difficulty,
-      explanation: question.explanation,
       timeLimit: question.timeLimit || 60,
     })),
   };

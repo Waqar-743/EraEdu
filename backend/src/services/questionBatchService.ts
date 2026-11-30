@@ -11,14 +11,10 @@ const questionInput = z.object({
   options: z.array(z.string().trim().min(1).max(2000)).max(10).default([]),
   correctAnswer: z.number().int().optional(),
   correctAnswers: z.array(z.string().trim().min(1).max(2000)).max(50).default([]),
-  explanation: z.string().trim().max(10000).default(''),
 }).superRefine((question, ctx) => {
   if (question.questionType === 'multipleChoice' && (question.options.length < 2
     || question.correctAnswer === undefined || question.correctAnswer < 0 || question.correctAnswer >= question.options.length)) {
     ctx.addIssue({ code: 'custom', message: 'Enter at least two options and select the correct answer.' });
-  }
-  if (question.questionType === 'shortAnswer' && !question.correctAnswers.length) {
-    ctx.addIssue({ code: 'custom', message: 'Enter at least one accepted answer.' });
   }
 });
 
@@ -47,7 +43,7 @@ export async function createQuestionBatch(input: unknown, userId: string, role: 
     options: question.questionType === 'multipleChoice' ? question.options : [],
     correct_answer: question.questionType === 'multipleChoice' ? question.correctAnswer! : null,
     correct_answers: question.questionType === 'shortAnswer' ? question.correctAnswers : [],
-    explanation: question.explanation,
+    explanation: '',
     difficulty: question.difficulty,
     created_by: userId,
   }));

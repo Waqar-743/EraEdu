@@ -32,13 +32,13 @@ test('Question assessments can use multiple bank questions without a manual plac
 test('manual questions and bank selections share the total time and preserve the schedule', () => {
   const payload = buildQuestionAssessmentPayload(draft({
     questionScheduledStart: '2026-11-10T12:00:00.000Z',
-    questions: [{ text: 'Explain your reasoning', difficulty: 'Hard', explanation: 'Show your work', timeLimit: 45 }],
+    questions: [{ text: 'Explain your reasoning', difficulty: 'Hard', timeLimit: 45 }],
   }), ['mcq-1'], bank);
   assert.equal(payload.timeLimit, 3);
   assert.equal(payload.scheduledStart, '2026-11-10T12:00:00.000Z');
   assert.deepEqual(payload.questions, [{
     text: 'Explain your reasoning', options: [], correctAnswer: -1, questionType: 'shortAnswer',
-    difficulty: 'Hard', explanation: 'Show your work', timeLimit: 45,
+    difficulty: 'Hard', timeLimit: 45,
   }]);
   assert.deepEqual(payload.bankQuestionIds, ['mcq-1']);
 });

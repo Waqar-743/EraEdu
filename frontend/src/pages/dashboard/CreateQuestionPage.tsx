@@ -14,15 +14,11 @@ const CreateQuestionPage = () => {
   const [questionType, setQuestionType] = useState<QuestionType>('multipleChoice');
   const [questionText, setQuestionText] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
-  const [explanation, setExplanation] = useState('');
   const [loading, setLoading] = useState(false);
 
   // MCQ specific
   const [options, setOptions] = useState(['', '', '', '']);
   const [correctAnswerIndex, setCorrectAnswerIndex] = useState<number>(0);
-
-  // Short answer specific
-  const [acceptableAnswers, setAcceptableAnswers] = useState('');
 
   const handleOptionChange = (index: number, value: string) => {
     const newOptions = [...options];
@@ -46,11 +42,6 @@ const CreateQuestionPage = () => {
       }
     }
 
-    if (questionType === 'shortAnswer' && !acceptableAnswers.trim()) {
-      toast.error('Please enter at least one acceptable answer');
-      return;
-    }
-
     setLoading(true);
 
     try {
@@ -59,14 +50,13 @@ const CreateQuestionPage = () => {
         questionText,
         questionType,
         difficulty,
-        explanation
       };
 
       if (questionType === 'multipleChoice') {
         payload.options = options;
         payload.correctAnswer = correctAnswerIndex;
       } else {
-        payload.correctAnswers = acceptableAnswers.split(',').map(a => a.trim()).filter(Boolean);
+        payload.correctAnswers = [];
       }
 
       await api.post('/questions', payload);
@@ -76,8 +66,6 @@ const CreateQuestionPage = () => {
       setQuestionText('');
       setOptions(['', '', '', '']);
       setCorrectAnswerIndex(0);
-      setAcceptableAnswers('');
-      setExplanation('');
     } catch (error: any) {
       toast.error(error.response?.data?.error?.message || 'Failed to create question');
     } finally {
@@ -204,39 +192,6 @@ const CreateQuestionPage = () => {
               </p>
             </div>
           )}
-
-          {/* Short Answer Options */}
-          {questionType === 'shortAnswer' && (
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-ink-700 mb-1">
-                Acceptable Answers (comma-separated)
-              </label>
-              <textarea
-                value={acceptableAnswers}
-                onChange={(e) => setAcceptableAnswers(e.target.value)}
-                rows={2}
-                className="w-full px-3 py-2 border border-ink-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
-                placeholder="e.g., photosynthesis, cellular respiration, ATP"
-              />
-              <p className="text-sm text-ink-500 mt-1">
-                Enter multiple acceptable answers separated by commas
-              </p>
-            </div>
-          )}
-
-          {/* Explanation */}
-          <div>
-            <label className="block text-sm font-medium text-ink-700 mb-1">
-              Explanation (Optional)
-            </label>
-            <textarea
-              value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              rows={2}
-              className="w-full px-3 py-2 border border-ink-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
-              placeholder="Explain why this is the correct answer..."
-            />
-          </div>
         </div>
 
         {/* Actions */}

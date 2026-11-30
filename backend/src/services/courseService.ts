@@ -602,7 +602,7 @@ export const courseService = {
         question_type: questionData.questionType || (questionData.answerText ? 'shortAnswer' : 'multipleChoice'),
         difficulty: questionData.difficulty,
         topic_id: topicId,
-        explanation: questionData.explanation,
+        explanation: '',
         created_by: teacherId,
         created_at: new Date().toISOString(),
       }])
@@ -671,7 +671,7 @@ export const courseService = {
         correct_answers: questionData.answerText ? [questionData.answerText] : (questionData.correctAnswers || []),
         question_type: questionData.questionType || (questionData.answerText ? 'shortAnswer' : 'multipleChoice'),
         difficulty: questionData.difficulty,
-        explanation: questionData.explanation,
+        explanation: '',
         updated_at: new Date().toISOString(),
       })
       .eq('id', questionId)

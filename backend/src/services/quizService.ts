@@ -479,9 +479,13 @@ export function snapshotBankQuestion(row: any): QuizQuestion {
     questionType,
     answerText: questionType === 'shortAnswer' ? String(row.correct_answers?.[0] || '') : undefined,
     difficulty: row.difficulty || 'Medium',
-    explanation: row.explanation || row.hint || '',
     timeLimit: Number.isInteger(row.time_limit) && row.time_limit > 0 ? row.time_limit : 60,
   };
+}
+
+function sanitizeQuizQuestion(question: QuizQuestion): QuizQuestion {
+  const { explanation: _removedExplanation, ...rest } = question;
+  return rest;
 }
 
 type TopicSnapshotQuestion = {
@@ -700,7 +704,10 @@ export const quizService = {
       const byId = new Map(rows.map((row: any) => [row.id, row]));
       bankQuestions = bankIds.map((id) => snapshotBankQuestion(byId.get(id)));
     }
-    const questions = [...(Array.isArray(data.questions) ? data.questions : []), ...bankQuestions];
+    const questions = [
+      ...(Array.isArray(data.questions) ? data.questions.map(sanitizeQuizQuestion) : []),
+      ...bankQuestions,
+    ];
     validateQuizPayload({ ...data, questions });
 
     // Generate unique 4-digit access code
@@ -821,7 +828,7 @@ export const quizService = {
       // Preserve a newly selected date/time and allow a teacher to clear an
       // existing schedule by submitting null from the edit form.
       scheduled_start: data.scheduledStart || null,
-      questions: data.questions,
+      questions: data.questions.map(sanitizeQuizQuestion),
       updated_at: new Date(),
     };
     const withCamera = typeof data.cameraMonitoring === 'boolean'
