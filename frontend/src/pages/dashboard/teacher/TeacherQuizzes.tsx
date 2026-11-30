@@ -107,6 +107,7 @@ const TeacherQuizzes = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveSession = useRef(new ExamSaveSession());
+  const questionCardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [quizPendingOpen, setQuizPendingOpen] = useState<Quiz | null>(null);
   const [formMode, setFormMode] = useState<'quiz' | 'question'>('quiz');
@@ -298,14 +299,31 @@ const TeacherQuizzes = () => {
     handleOpenModal(quiz);
   };
 
-  const addQuestion = () => {
-    setFormData({
-      ...formData,
-      questions: [
-        ...formData.questions,
-        { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
-      ],
+  const createEmptyQuestion = (): QuestionItem => ({
+    text: '',
+    options: ['', '', '', ''],
+    correctAnswer: 0,
+    difficulty: 'Medium',
+    explanation: '',
+    timeLimit: 60,
+    answerText: '',
+  });
+
+  const insertQuestionAfter = (afterIndex: number) => {
+    const insertAt = Math.max(0, Math.min(afterIndex + 1, formData.questions.length));
+    setFormData((prev) => {
+      const nextQuestions = [...prev.questions];
+      nextQuestions.splice(insertAt, 0, createEmptyQuestion());
+      return { ...prev, questions: nextQuestions };
     });
+    requestAnimationFrame(() => {
+      const card = questionCardRefs.current[insertAt];
+      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
+  const addQuestion = () => {
+    insertQuestionAfter(formData.questions.length - 1);
   };
 
   const removeQuestion = (index: number) => {
@@ -798,15 +816,9 @@ const TeacherQuizzes = () => {
 
               <div className="border-t pt-4">
                 <div className="flex items-center justify-between mb-4">
-                  <h4 className="text-md font-semibold text-ink-900">Questions</h4>
-                  <button
-                    type="button"
-                    onClick={addQuestion}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm bg-primary-100 text-primary-700 rounded-lg hover:bg-primary-200 transition-colors"
-                  >
-                    <PlusIcon className="h-4 w-4" />
-                    Add Question
-                  </button>
+                  <h4 className="text-md font-semibold text-ink-900">
+                    Questions ({formData.questions.length})
+                  </h4>
                 </div>
 
                 {!editingQuiz && (
@@ -848,9 +860,15 @@ const TeacherQuizzes = () => {
                   </div>
                 )}
 
-                <div className="space-y-6">
+                <div className="space-y-4">
                   {formData.questions.map((question, qIndex) => (
-                    <div key={qIndex} className="border border-ink-200 rounded-lg p-4 bg-ink-50">
+                    <div
+                      key={qIndex}
+                      ref={(el) => {
+                        questionCardRefs.current[qIndex] = el;
+                      }}
+                      className="border border-ink-200 rounded-lg p-4 bg-ink-50"
+                    >
                       <div className="flex items-center justify-between mb-3">
                         <span className="font-medium text-ink-700">Question {qIndex + 1}</span>
                         <div className="flex items-center gap-3">
@@ -940,8 +958,28 @@ const TeacherQuizzes = () => {
                         className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                         placeholder="Explanation (optional)"
                       />
+                      {qIndex < formData.questions.length - 1 && (
+                        <div className="mt-3 flex justify-end border-t border-ink-200/70 pt-3">
+                          <button
+                            type="button"
+                            onClick={() => insertQuestionAfter(qIndex)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-primary-200 bg-white px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 transition-colors"
+                          >
+                            <PlusIcon className="h-3.5 w-3.5" />
+                            Insert Question Below
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={addQuestion}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-primary-50/40 px-4 py-3 text-sm font-medium text-primary-700 hover:bg-primary-50 hover:border-primary-400 transition-colors"
+                  >
+                    <PlusIcon className="h-4 w-4" />
+                    Add Question
+                  </button>
                 </div>
               </div>
 

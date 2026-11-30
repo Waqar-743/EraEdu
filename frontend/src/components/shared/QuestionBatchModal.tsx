@@ -38,7 +38,21 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
+  const draftCardRefs = useRef<Array<HTMLFieldSetElement | null>>([]);
   const update = (id: string, values: Partial<Draft>) => setDrafts(current => current.map(draft => draft.id === id ? { ...draft, ...values } : draft));
+  const insertDraftAfter = (afterIndex: number) => {
+    const insertAt = Math.max(0, Math.min(afterIndex + 1, drafts.length));
+    setDrafts(current => {
+      if (current.length >= 100) return current;
+      const baseTopicId = current[Math.min(afterIndex, current.length - 1)]?.topicId || initialTopicId;
+      const next = [...current];
+      next.splice(insertAt, 0, newDraft(baseTopicId));
+      return next;
+    });
+    requestAnimationFrame(() => {
+      draftCardRefs.current[insertAt]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -81,7 +95,7 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
       </div>
       <form onSubmit={save} className="space-y-5">
         <fieldset disabled={saving} className="space-y-5">
-          {drafts.map((draft, index) => <fieldset key={draft.id} className="rounded-lg border border-ink-200 p-4" aria-label={`Question ${index + 1}`}>
+          {drafts.map((draft, index) => <fieldset key={draft.id} ref={(el) => { draftCardRefs.current[index] = el; }} className="rounded-lg border border-ink-200 p-4" aria-label={`Question ${index + 1}`}>
             <legend className="px-2 font-semibold text-ink-900">Question {index + 1}</legend>
             {!editingQuestion && <div className="mb-3 flex justify-end">
               <button type="button" disabled={drafts.length === 1} aria-label={`Remove question ${index + 1}`} onClick={() => setDrafts(current => current.filter(question => question.id !== draft.id))} className="text-sm text-red-600 disabled:opacity-40">Remove</button>
@@ -118,8 +132,15 @@ export default function QuestionBatchModal({ topics, initialTopicId, editingQues
             <label className="mt-4 block text-sm text-ink-700">Explanation (optional)
               <textarea maxLength={10000} rows={2} value={draft.explanation} onChange={event => update(draft.id, { explanation: event.target.value })} className="input-field mt-1" />
             </label>
+            {!editingQuestion && index < drafts.length - 1 && drafts.length < 100 && (
+              <div className="mt-3 flex justify-end border-t border-ink-200/70 pt-3">
+                <button type="button" onClick={() => insertDraftAfter(index)} className="rounded-lg border border-primary-200 bg-white px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50">
+                  + Insert question below
+                </button>
+              </div>
+            )}
           </fieldset>)}
-          {!editingQuestion && <button type="button" disabled={drafts.length >= 100} onClick={() => setDrafts(current => [...current, newDraft(current[current.length - 1].topicId)])} className="rounded-lg border border-primary-300 px-4 py-2 font-medium text-primary-700 disabled:opacity-50">Add another question</button>}
+          {!editingQuestion && <button type="button" disabled={drafts.length >= 100} onClick={() => insertDraftAfter(drafts.length - 1)} className="w-full rounded-lg border-2 border-dashed border-primary-300 bg-primary-50/40 px-4 py-3 text-sm font-medium text-primary-700 hover:bg-primary-50 disabled:opacity-50">+ Add another question</button>}
         </fieldset>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         <div className="flex justify-end border-t border-ink-100 pt-4">
