@@ -17,7 +17,7 @@ function setup(error: any = null) {
     single: async () => ({ data: error ? null : { id: 'exam', ...saved }, error }) };
   mockFrom.mockImplementation(table => {
     if (table === 'teacher_quizzes') return query;
-    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course', created_by: 'teacher', title: 'Course' }, error: null }) }) }) };
+    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course', created_by: 'teacher', title: 'Course', is_published: true }, error: null }) }) }) };
     if (table === 'organization_members') return { select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };
     throw new Error(`Unexpected ${table}`);
   });
