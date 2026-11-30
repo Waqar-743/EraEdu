@@ -43,6 +43,7 @@ interface ActiveTeacherAttempt {
   attemptId: string;
   status: string;
   serverNow?: string;
+  overallDeadlineAt?: string | null;
   quiz?: QuizData['quiz'];
   questionStates?: Record<string, QuestionDeadline>;
   savedAnswers?: Record<string, number | string>;
@@ -105,6 +106,8 @@ const QuizTakePage = () => {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswers,      setSelectedAnswers]      = useState<Record<number, number | string>>({});
   const [timeLeft,             setTimeLeft]             = useState<number>(0);
+  const [overallDeadlineAt,    setOverallDeadlineAt]    = useState<string | null>(null);
+  const [overallTimeLeft,      setOverallTimeLeft]      = useState<number | null>(null);
   const [questionDeadlines,    setQuestionDeadlines]    = useState<Record<string, QuestionDeadline>>({});
   const [serverClockOffsetMs,  setServerClockOffsetMs]  = useState(0);
   const [activatingQuestion,   setActivatingQuestion]   = useState(false);
@@ -599,6 +602,7 @@ const QuizTakePage = () => {
         if (!active.quiz?.questions?.length) throw new Error('The exam has no usable questions');
 
         updateServerClock(active.serverNow);
+        setOverallDeadlineAt(active.overallDeadlineAt ?? null);
         const restoredAnswers: Record<number, number | string> = {};
         active.quiz.questions.forEach((question, index) => {
           const saved = active.savedAnswers?.[question._id];
@@ -676,16 +680,40 @@ const QuizTakePage = () => {
       return;
     }
     const updateRemaining = () => {
-      const deadline = Date.parse(activeDeadline);
-      const remaining = Number.isNaN(deadline)
+      const nowMs = Date.now() + serverClockOffsetMs;
+      const questionMs = Date.parse(activeDeadline);
+      const overallMs = overallDeadlineAt ? Date.parse(overallDeadlineAt) : Number.NaN;
+      const effectiveDeadline = !Number.isNaN(overallMs) && !Number.isNaN(questionMs)
+        ? Math.min(questionMs, overallMs)
+        : questionMs;
+      const remaining = Number.isNaN(effectiveDeadline)
         ? 0
-        : Math.max(0, Math.ceil((deadline - (Date.now() + serverClockOffsetMs)) / 1000));
+        : Math.max(0, Math.ceil((effectiveDeadline - nowMs) / 1000));
       setTimeLeft(remaining);
     };
     updateRemaining();
     const timer = window.setInterval(updateRemaining, 500);
     return () => window.clearInterval(timer);
-  }, [activeDeadline, serverClockOffsetMs]);
+  }, [activeDeadline, overallDeadlineAt, serverClockOffsetMs]);
+
+  useEffect(() => {
+    if (!overallDeadlineAt) {
+      setOverallTimeLeft(null);
+      return;
+    }
+    const updateOverall = () => {
+      const deadline = Date.parse(overallDeadlineAt);
+      if (Number.isNaN(deadline)) {
+        setOverallTimeLeft(null);
+        return;
+      }
+      const remaining = Math.max(0, Math.ceil((deadline - (Date.now() + serverClockOffsetMs)) / 1000));
+      setOverallTimeLeft(remaining);
+    };
+    updateOverall();
+    const timer = window.setInterval(updateOverall, 500);
+    return () => window.clearInterval(timer);
+  }, [overallDeadlineAt, serverClockOffsetMs]);
 
   const handleSubmitQuiz = useCallback(async (automatic = false) => {
     const data = quizDataRef.current;
@@ -740,6 +768,15 @@ const QuizTakePage = () => {
     toast.error('Time is up. Moving to the next question.', { duration: 2000 });
     setCurrentQuestionIndex(index + 1);
   }, [flushShortAnswer, handleSubmitQuiz, questionDeadlines]);
+
+  useEffect(() => {
+    if (!overallDeadlineAt || overallTimeLeft !== 0 || submittingRef.current) return;
+    const deadline = Date.parse(overallDeadlineAt);
+    if (!Number.isNaN(deadline) && deadline <= Date.now() + serverClockOffsetMs) {
+      toast.error('Exam time has ended. Submitting your saved answers...', { duration: 3000 });
+      void handleSubmitQuiz(true);
+    }
+  }, [handleSubmitQuiz, overallDeadlineAt, overallTimeLeft, serverClockOffsetMs]);
 
   useEffect(() => {
     if (!activeQuestionId || !activeDeadline || activatingQuestion) return;
@@ -884,11 +921,24 @@ const QuizTakePage = () => {
                 Question {currentQuestionIndex + 1} of {totalQuestions}
               </p>
             </div>
-            <div className={`flex items-center gap-2 px-4 py-2 rounded-lg ${
-              timeLeft < 10 ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-primary-100 text-primary-700'
-            }`}>
-              <ClockIcon className="h-5 w-5" />
-              <span className="font-mono font-bold text-lg">{formatTime(timeLeft)}</span>
+            <div className="flex items-center gap-2">
+              {overallTimeLeft !== null && (
+                <div
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm ${
+                    overallTimeLeft < 30 ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-ink-100 text-ink-700'
+                  }`}
+                  title="Overall exam time remaining"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wide">Exam</span>
+                  <span className="font-mono font-bold">{formatTime(overallTimeLeft)}</span>
+                </div>
+              )}
+              <div className={`flex items-center gap-2 px-4 py-2 rounded-lg ${
+                timeLeft < 10 ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-primary-100 text-primary-700'
+              }`}>
+                <ClockIcon className="h-5 w-5" />
+                <span className="font-mono font-bold text-lg">{formatTime(timeLeft)}</span>
+              </div>
             </div>
           </div>
 

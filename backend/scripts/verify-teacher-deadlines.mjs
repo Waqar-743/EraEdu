@@ -12,6 +12,7 @@ const { PGlite } = await import(process.env.PGLITE_MODULE_PATH
   ? pathToFileURL(process.env.PGLITE_MODULE_PATH).href : '@electric-sql/pglite');
 const migration = await readFile(new URL('../migrations/027_teacher_attempt_deadlines.sql', import.meta.url), 'utf8');
 const codeAccessMigration = await readFile(new URL('../migrations/034_code_exam_course_access.sql', import.meta.url), 'utf8');
+const lateJoinMigration = await readFile(new URL('../migrations/036_late_join_remaining_window.sql', import.meta.url), 'utf8');
 const verification = await readFile(new URL('./verify-teacher-deadlines.sql', import.meta.url), 'utf8');
 const preflight = await readFile(new URL('./preflight-teacher-deadlines.sql', import.meta.url), 'utf8');
 const blockingReview = await readFile(new URL('./review-blocking-teacher-attempts.sql', import.meta.url), 'utf8');
@@ -72,6 +73,7 @@ before(async () => {
   // the shipped SQL body, indexes, transactions and grants without mocks.
   await migrate(db);
   await db.exec(codeAccessMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
+  await db.exec(lateJoinMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
 });
 after(async () => { if (db) await db.close(); });
 beforeEach(async () => {
@@ -224,6 +226,30 @@ test('missing courses, inactive exams and suspended students cannot start', asyn
   await db.query('UPDATE teacher_quizzes SET is_active=true WHERE id=$1', [quiz]);
   await db.query('UPDATE users SET is_suspended=true WHERE id=$1', [student]);
   await assert.rejects(start(), /Student account is unavailable/);
+});
+
+test('late joiner entering 2 minutes into a 5-minute scheduled exam gets the remaining 3 minutes and finalizes at T+5m', async () => {
+  await db.query('UPDATE teacher_quizzes SET scheduled_start=$1, time_limit=5 WHERE id=$2', [new Date(epoch).toISOString(), quiz]);
+  // Student joins 2 minutes (120s) after scheduled start
+  await clock(120);
+  const started = await start();
+  assert.equal(started.status, 'in-progress');
+  assert.equal(Date.parse(started.overallDeadlineAt), epoch + 300 * 1000);
+  // Activate a question with 180s left; deadline is capped to overall T+5m
+  await clock(270);
+  const activated = await action(started.id, 'activate', qid(0));
+  assert.equal(Date.parse(activated.teacher_question_state[qid(0)].deadlineAt), epoch + 300 * 1000);
+  await action(started.id, 'answer', null, [canonical(0, 0)]);
+  // At T+300s overall scheduled window ends -> finalized automatically
+  await clock(300);
+  const finished = await action(started.id, 'read');
+  assert.equal(finished.status, 'completed');
+  assert.equal(finished.expired, true);
+  assert.equal(finished.score, 1);
+  // A new student arriving after T+300s is rejected as expired
+  await db.query('INSERT INTO enrollments VALUES ($1,$2)', [other, course]);
+  await clock(301);
+  await assert.rejects(start(other), /Exam has expired/);
 });
 
 test('a future scheduled exam remains unavailable on an unpublished course', async () => {

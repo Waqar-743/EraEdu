@@ -288,6 +288,7 @@ type TeacherQuizSnapshot = {
   description?: string;
   course_id?: string | null;
   time_limit?: number | null;
+  scheduled_start?: string | null;
   camera_monitoring?: boolean | null;
   violation_limit?: number | null;
   questions?: QuizQuestion[];
@@ -362,10 +363,29 @@ function publicTeacherAttempt(attempt: any) {
     }
   }
 
+function computeOverallDeadline(attempt: any, snapshot: TeacherQuizSnapshot): string | null {
+  if (typeof attempt?.overallDeadlineAt === 'string' && !Number.isNaN(Date.parse(attempt.overallDeadlineAt))) {
+    return attempt.overallDeadlineAt;
+  }
+  const minutes = Number(snapshot.time_limit || 0);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  const durationMs = minutes * 60 * 1000;
+  const candidates: number[] = [];
+  if (attempt?.started_at && !Number.isNaN(Date.parse(attempt.started_at))) {
+    candidates.push(Date.parse(attempt.started_at) + durationMs);
+  }
+  if (snapshot.scheduled_start && !Number.isNaN(Date.parse(snapshot.scheduled_start))) {
+    candidates.push(Date.parse(snapshot.scheduled_start) + durationMs);
+  }
+  if (!candidates.length) return null;
+  return new Date(Math.min(...candidates)).toISOString();
+}
+
   return {
     attemptId: attempt.id,
     status: attempt.status,
     serverNow: attempt.serverNow || attempt.server_now,
+    overallDeadlineAt: computeOverallDeadline(attempt, snapshot),
     autoSubmitted: attempt.auto_submitted === true,
     submissionReason: attempt.submission_reason || null,
     questionStates,

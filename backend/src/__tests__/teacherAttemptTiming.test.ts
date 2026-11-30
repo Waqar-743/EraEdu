@@ -79,6 +79,21 @@ describe('teacher attempt timing service boundary', () => {
     mockAssertStudentEmailPolicy.mockReset().mockResolvedValue(undefined);
   });
 
+  it('caps overallDeadlineAt to scheduled_start + time_limit for late joiners', async () => {
+    const scheduledStart = '2030-01-01T00:00:00.000Z';
+    const joinedAt = '2030-01-01T00:02:00.000Z';
+    const attempt = snapshotAttempt({
+      started_at: joinedAt,
+      teacher_quiz_snapshot: { ...snapshot, time_limit: 5, scheduled_start: scheduledStart },
+      serverNow: joinedAt,
+    });
+    mockRpc.mockResolvedValue({ data: attempt, error: null });
+
+    const result = await quizService.getActiveTeacherAttempt(attemptId, studentId);
+    if (!('overallDeadlineAt' in result)) throw new Error('Expected overallDeadlineAt on active attempt');
+    expect(result.overallDeadlineAt).toBe('2030-01-01T00:05:00.000Z');
+  });
+
   it('uses the persisted activation deadline and strips snapshot answer keys from the active-attempt DTO', async () => {
     const attempt = snapshotAttempt();
     mockRpc.mockResolvedValue({ data: attempt, error: null });

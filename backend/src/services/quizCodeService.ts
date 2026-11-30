@@ -126,15 +126,28 @@ export const quizCodeService = {
       courseTitle = course?.title || courseTitle;
     }
 
-    // Calculate expiry time if scheduled
-    let expiresAt = null;
+    // Calculate scheduled window & remaining time using server clock so late
+    // joiners can enter anytime while the quiz window is open and finish within
+    // the remaining time instead of being falsely blocked as expired.
+    const serverNow = new Date();
+    let expiresAt: string | null = null;
     let isExpired = false;
-    
+    let remainingSeconds: number | null = null;
+    let inProgress = false;
+
     if (quiz.scheduled_start) {
       const scheduledTime = new Date(quiz.scheduled_start);
-      const timeLimit = quiz.time_limit || 30;
-      expiresAt = new Date(scheduledTime.getTime() + timeLimit * 60 * 1000).toISOString();
-      isExpired = new Date() > new Date(expiresAt);
+      const questionSeconds = Array.isArray(quiz.questions)
+        ? quiz.questions.reduce((sum: number, q: any) => sum + (Number(q?.timeLimit) > 0 ? Number(q.timeLimit) : 60), 0)
+        : 0;
+      const durationMs = quiz.time_limit && Number(quiz.time_limit) > 0
+        ? Number(quiz.time_limit) * 60 * 1000
+        : Math.max(60, questionSeconds || 30 * 60) * 1000;
+      const expiryDate = new Date(scheduledTime.getTime() + durationMs);
+      expiresAt = expiryDate.toISOString();
+      isExpired = serverNow.getTime() >= expiryDate.getTime();
+      remainingSeconds = isExpired ? 0 : Math.max(0, Math.ceil((expiryDate.getTime() - serverNow.getTime()) / 1000));
+      inProgress = serverNow.getTime() >= scheduledTime.getTime() && !isExpired;
     }
 
     return {
@@ -148,7 +161,10 @@ export const quizCodeService = {
         questionCount: quiz.questions?.length || 0,
         scheduledStart: quiz.scheduled_start,
         cameraMonitoring: quiz.camera_monitoring !== false,
+        serverNow: serverNow.toISOString(),
         expiresAt,
+        remainingSeconds,
+        inProgress,
         isExpired,
         alreadySubmitted: Boolean(completedAttemptId),
         completedAttemptId,

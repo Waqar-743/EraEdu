@@ -20,67 +20,86 @@ const JoinQuizPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [quizDetails, setQuizDetails] = useState<any>(null);
   const [timeUntilStart, setTimeUntilStart] = useState<string | null>(null);
+  const [remainingWindowText, setRemainingWindowText] = useState<string | null>(null);
   const [canStart, setCanStart] = useState(true);
   const [isExpired, setIsExpired] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [showViolationNotice, setShowViolationNotice] = useState(false);
   const [rulesAcknowledged, setRulesAcknowledged] = useState(false);
 
-  // Check if quiz can be started based on scheduled time and expiration
+  // Check if quiz can be started based on server-synced scheduled time and
+  // remaining window. Late joiners may enter anytime until expiresAt.
   useEffect(() => {
     if (quizDetails?.quiz) {
-      // Check if already marked as expired
-      if (quizDetails.quiz.isExpired) {
-        setIsExpired(true);
-        setCanStart(false);
-        return;
-      }
+      const serverTime = quizDetails.quiz.serverNow ? Date.parse(quizDetails.quiz.serverNow) : Number.NaN;
+      const clockOffsetMs = Number.isNaN(serverTime) ? 0 : serverTime - Date.now();
+
+      const formatCountdown = (diffMs: number) => {
+        const totalSeconds = Math.max(0, Math.ceil(diffMs / 1000));
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+        return `${minutes}m ${seconds}s`;
+      };
 
       const checkTime = () => {
-        const now = new Date();
-        
-        // Check expiration time
+        const nowMs = Date.now() + clockOffsetMs;
+
+        // Check expiration time (only expired once overall window has closed)
         if (quizDetails.quiz.expiresAt) {
-          const expiryTime = new Date(quizDetails.quiz.expiresAt);
-          if (now > expiryTime) {
+          const expiryMs = Date.parse(quizDetails.quiz.expiresAt);
+          if (!Number.isNaN(expiryMs) && nowMs >= expiryMs) {
             setIsExpired(true);
             setCanStart(false);
             setTimeUntilStart(null);
+            setRemainingWindowText(null);
+            return;
+          }
+          setIsExpired(false);
+        } else {
+          setIsExpired(Boolean(quizDetails.quiz.isExpired));
+          if (quizDetails.quiz.isExpired) {
+            setCanStart(false);
+            setTimeUntilStart(null);
+            setRemainingWindowText(null);
             return;
           }
         }
 
         // Check scheduled start time
         if (quizDetails.quiz.scheduledStart) {
-          const scheduledTime = new Date(quizDetails.quiz.scheduledStart);
-          const diff = scheduledTime.getTime() - now.getTime();
-          
+          const scheduledMs = Date.parse(quizDetails.quiz.scheduledStart);
+          const diff = scheduledMs - nowMs;
+
           if (diff <= 0) {
             setCanStart(true);
             setTimeUntilStart(null);
+            if (quizDetails.quiz.expiresAt) {
+              const remMs = Date.parse(quizDetails.quiz.expiresAt) - nowMs;
+              setRemainingWindowText(remMs > 0 ? formatCountdown(remMs) : null);
+            } else {
+              setRemainingWindowText(null);
+            }
           } else {
             setCanStart(false);
-            const minutes = Math.floor(diff / 60000);
-            const seconds = Math.floor((diff % 60000) / 1000);
-            if (minutes > 60) {
-              const hours = Math.floor(minutes / 60);
-              setTimeUntilStart(`${hours}h ${minutes % 60}m`);
-            } else {
-              setTimeUntilStart(`${minutes}m ${seconds}s`);
-            }
+            setTimeUntilStart(formatCountdown(diff));
+            setRemainingWindowText(null);
           }
         } else {
           setCanStart(true);
           setTimeUntilStart(null);
+          setRemainingWindowText(null);
         }
       };
-      
+
       checkTime();
       const interval = setInterval(checkTime, 1000);
       return () => clearInterval(interval);
     } else {
       setCanStart(true);
       setTimeUntilStart(null);
+      setRemainingWindowText(null);
       setIsExpired(false);
     }
   }, [quizDetails]);
@@ -352,6 +371,16 @@ const JoinQuizPage = () => {
               <div className="bg-primary-50 rounded-lg p-4 text-center">
                 <p className="text-sm text-primary-800 mb-2">Exam starts in:</p>
                 <p className="text-3xl font-bold text-primary-700">{timeUntilStart}</p>
+              </div>
+            )}
+
+            {!quizDetails.quiz?.alreadySubmitted && !isExpired && canStart && remainingWindowText && (
+              <div className="bg-primary-50 border border-primary-200 rounded-lg p-4 text-center">
+                <p className="text-sm font-medium text-primary-900">Exam is currently in progress</p>
+                <p className="mt-1 text-2xl font-bold font-mono text-primary-700">{remainingWindowText} remaining</p>
+                <p className="mt-1 text-xs text-primary-700">
+                  You can join now and complete the exam within the remaining window.
+                </p>
               </div>
             )}
 
