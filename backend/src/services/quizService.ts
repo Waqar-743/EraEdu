@@ -301,6 +301,9 @@ function teacherAttemptError(error: any): never {
   if (message === 'Course access is unavailable') {
     throw Object.assign(new Error('Ask your teacher to confirm the course linked to this exam and your enrollment. Join it from My Courses using its 6-character course code, then retry the 4-digit exam code.'), { statusCode: 403 });
   }
+  if (message === 'Course is not published') {
+    throw Object.assign(new Error('This exam\'s course is not published yet. Ask your teacher to publish the course before starting the exam.'), { statusCode: 403 });
+  }
   const statusCode = /already submitted|deadline|expired/i.test(message) ? 409
     : /unavailable|not enrolled|has not started|student account/i.test(message) ? 403
     : /not found/i.test(message) ? 404
@@ -670,12 +673,15 @@ export const quizService = {
 
     const { data: courseOwner } = await supabase
       .from('courses')
-      .select('id, created_by')
+      .select('id, created_by, is_published')
       .eq('id', data.courseId)
       .single();
 
     if (!courseOwner || courseOwner.created_by !== teacherId) {
       throw Object.assign(new Error('You can only create exams for your assigned courses'), { statusCode: 403 });
+    }
+    if (courseOwner.is_published !== true) {
+      throw Object.assign(new Error('Publish this course before creating exams for it.'), { statusCode: 403 });
     }
 
     let bankQuestions: QuizQuestion[] = [];
@@ -796,12 +802,15 @@ export const quizService = {
         throw Object.assign(new Error('Please select a course'), { statusCode: 400 });
       }
       const { data: course, error: courseError } = await supabase.from('courses')
-        .select('id, created_by').eq('id', data.courseId).single();
+        .select('id, created_by, is_published').eq('id', data.courseId).single();
       if (courseError && courseError.code !== 'PGRST116') {
         throw Object.assign(new Error('Unable to verify the selected course. Please retry.'), { statusCode: 503 });
       }
       if (!course || course.created_by !== teacherId) {
         throw Object.assign(new Error('You can only save exams for your assigned courses'), { statusCode: 403 });
+      }
+      if (course.is_published !== true) {
+        throw Object.assign(new Error('Publish this course before assigning exams to it.'), { statusCode: 403 });
       }
     }
     const baseUpdate: any = {

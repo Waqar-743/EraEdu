@@ -23,7 +23,7 @@ function setup(mode: Mode = 'normal') {
   let lookupCount = 0;
   let quotaReads = 0;
   mockFrom.mockImplementation(table => {
-    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course', created_by: 'teacher', title: 'Programming' }, error: null }) }) }) };
+    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course', created_by: 'teacher', title: 'Programming', is_published: true }, error: null }) }) }) };
     if (table === 'organization_members') return { select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: mode === 'quota-precheck' ? [{ organization_id: 'org' }] : [], error: null }) }) }) }) };
     if (table === 'organizations') return { select: () => ({ eq: () => ({ single: async () => {
       quotaReads++;

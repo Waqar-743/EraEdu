@@ -43,6 +43,7 @@ interface Quiz {
 interface TeacherCourse {
   _id: string;
   title: string;
+  isPublished?: boolean;
 }
 
 interface BankQuestion {
@@ -200,6 +201,9 @@ const TeacherQuizzes = () => {
     }
   };
 
+  const publishedTeacherCourses = teacherCourses.filter((course) => course.isPublished === true);
+  const draftCourseCount = teacherCourses.length - publishedTeacherCourses.length;
+
   const createCourseInline = async () => {
     const title = newCourseTitle.trim();
     if (!title) {
@@ -214,14 +218,15 @@ const TeacherQuizzes = () => {
         category: 'Other',
         difficulty: 'Beginner',
         maxStudents: null,
+        isPublished: true,
       });
       const course = response.data.data;
-      const entry = { _id: course._id || course.id, title: course.title };
+      const entry = { _id: course._id || course.id, title: course.title, isPublished: true };
       setTeacherCourses((previous) => [...previous, entry]);
       selectCourse(entry._id);
       setNewCourseTitle('');
       setCreatingCourse(false);
-      toast.success('Course created and selected');
+      toast.success('Published course created and selected');
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.response?.data?.error?.message || 'Unable to create the course');
     } finally {
@@ -632,13 +637,18 @@ const TeacherQuizzes = () => {
                         className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                         required
                       >
-                        <option value="">Select a course</option>
-                       {teacherCourses.map((course) => (
-                         <option key={course._id} value={course._id}>
-                           {course.title}
-                         </option>
-                       ))}
+                        <option value="">Select a published course</option>
+                        {publishedTeacherCourses.map((course) => (
+                          <option key={course._id} value={course._id}>
+                            {course.title}
+                          </option>
+                        ))}
                       </select>
+                      {draftCourseCount > 0 && (
+                        <p className="mt-1 text-xs text-ink-500">
+                          {draftCourseCount} unpublished draft {draftCourseCount === 1 ? 'course is' : 'courses are'} hidden. Publish a course from My Courses to create exams for it.
+                        </p>
+                      )}
                       <button type="button" onClick={() => setCreatingCourse((value) => !value)} className="mt-2 text-xs font-semibold text-primary-700 hover:text-primary-800">
                         {creatingCourse ? 'Cancel new course' : '+ Create a course manually'}
                       </button>
@@ -737,8 +747,8 @@ const TeacherQuizzes = () => {
                       className="w-full px-3 py-2 border border-ink-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                       required
                     >
-                      <option value="">Select a course</option>
-                      {teacherCourses.map((course) => (
+                      <option value="">Select a published course</option>
+                      {publishedTeacherCourses.map((course) => (
                         <option key={course._id} value={course._id}>
                           {course.title}
                         </option>

@@ -20,6 +20,19 @@ export const quizCodeService = {
     if (quiz.teacher_id !== teacherId || quiz.course_id !== courseId) {
       throw Object.assign(new Error('Not authorized to manage access codes for this exam'), { statusCode: 403 });
     }
+    if (courseId) {
+      const { data: course, error: courseError } = await supabase
+        .from('courses')
+        .select('id, is_published')
+        .eq('id', courseId)
+        .maybeSingle();
+      if (courseError) {
+        throw Object.assign(new Error('Unable to verify course publication status. Please retry.'), { statusCode: 503 });
+      }
+      if (!course || course.is_published !== true) {
+        throw Object.assign(new Error('Publish this course before generating exam codes.'), { statusCode: 403 });
+      }
+    }
 
     // Generate unique code
     let code = generateCode();
@@ -111,7 +124,7 @@ export const quizCodeService = {
     if (quiz.course_id) {
       const { data: course, error: courseError } = await supabase
         .from('courses')
-        .select('title')
+        .select('title, is_published')
         .eq('id', quiz.course_id)
         .maybeSingle();
       if (courseError) {
@@ -120,9 +133,9 @@ export const quizCodeService = {
       if (!course) {
         throw Object.assign(new Error('Ask your teacher to verify the course linked to this exam. Course access is unavailable.'), { statusCode: 403 });
       }
-      // Course publication controls catalog/content visibility. A teacher-code
-      // exam is available to enrolled students independently of that setting.
-      // start_teacher_attempt enforces enrollment again when starting/resuming.
+      if (course.is_published !== true && !completedAttemptId) {
+        throw Object.assign(new Error('This exam\'s course is not published yet. Ask your teacher to publish the course before taking the exam.'), { statusCode: 403 });
+      }
       courseTitle = course?.title || courseTitle;
     }
 

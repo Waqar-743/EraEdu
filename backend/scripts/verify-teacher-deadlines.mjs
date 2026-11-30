@@ -13,6 +13,7 @@ const { PGlite } = await import(process.env.PGLITE_MODULE_PATH
 const migration = await readFile(new URL('../migrations/027_teacher_attempt_deadlines.sql', import.meta.url), 'utf8');
 const codeAccessMigration = await readFile(new URL('../migrations/034_code_exam_course_access.sql', import.meta.url), 'utf8');
 const lateJoinMigration = await readFile(new URL('../migrations/036_late_join_remaining_window.sql', import.meta.url), 'utf8');
+const publishedCourseMigration = await readFile(new URL('../migrations/037_require_published_course_for_exams.sql', import.meta.url), 'utf8');
 const verification = await readFile(new URL('./verify-teacher-deadlines.sql', import.meta.url), 'utf8');
 const preflight = await readFile(new URL('./preflight-teacher-deadlines.sql', import.meta.url), 'utf8');
 const blockingReview = await readFile(new URL('./review-blocking-teacher-attempts.sql', import.meta.url), 'utf8');
@@ -74,6 +75,7 @@ before(async () => {
   await migrate(db);
   await db.exec(codeAccessMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
   await db.exec(lateJoinMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
+  await db.exec(publishedCourseMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
 });
 after(async () => { if (db) await db.close(); });
 beforeEach(async () => {
@@ -189,14 +191,18 @@ test('foreign students cannot read, activate, submit or report against the attem
   await assert.rejects(start(other), /Course access is unavailable/);
 });
 
-for (const published of [true, false, null]) test(`enrolled students can start/resume private code exams with publication=${published}`, async () => {
+for (const published of [false, null]) test(`unpublished course (publication=${published}) blocks new exam starts`, async () => {
   await db.query('UPDATE courses SET is_published=$1 WHERE id=$2', [published, course]);
+  await assert.rejects(start(), /Course is not published/);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM quiz_attempts')).rows[0].n, 0);
+});
+
+test('published course allows enrolled students to start and blocks unenrolled students', async () => {
+  await db.query('UPDATE courses SET is_published=true WHERE id=$1', [course]);
   const first = await start();
   assert.equal(first.status, 'in-progress');
   assert.equal((await start()).id, first.id);
   await assert.rejects(start(other), /Course access is unavailable/);
-  assert.equal((await db.query('SELECT is_published FROM courses WHERE id=$1', [course])).rows[0].is_published, published);
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM enrollments')).rows[0].n, 1);
 });
 
 test('unpublishing during an attempt preserves resume, saved answers and final submission', async () => {
@@ -259,11 +265,11 @@ test('a future scheduled exam remains unavailable on an unpublished course', asy
   assert.equal((await db.query('SELECT count(*)::int AS n FROM quiz_attempts')).rows[0].n, 0);
 });
 
-test('migration 034 can be reapplied without changing attempts or course publication', async () => {
-  await db.query('UPDATE courses SET is_published=false WHERE id=$1', [course]);
+test('migration 037 can be reapplied without changing active attempts or course publication', async () => {
   const first = await start();
-  await db.exec(codeAccessMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
-  await db.exec(codeAccessMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
+  await db.query('UPDATE courses SET is_published=false WHERE id=$1', [course]);
+  await db.exec(publishedCourseMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
+  await db.exec(publishedCourseMigration.replaceAll('clock_timestamp()', 'public.test_now()'));
   assert.equal((await start()).id, first.id);
   assert.equal((await db.query('SELECT is_published FROM courses WHERE id=$1', [course])).rows[0].is_published, false);
 });

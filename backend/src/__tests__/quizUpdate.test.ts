@@ -14,7 +14,7 @@ const payload = {
   questions: [{ text: 'Updated question', options: ['Yes', 'No'], correctAnswer: 1, difficulty: 'Easy', timeLimit: 180 }],
 };
 
-function setup({ courseOwner = 'teacher', courseError = null as any, writeError = null as any, examOwner = 'teacher' } = {}) {
+function setup({ courseOwner = 'teacher', coursePublished = true, courseError = null as any, writeError = null as any, examOwner = 'teacher' } = {}) {
   const stored: any = { id: 'exam', teacher_id: examOwner, title: 'Old exam', course_id: 'course-old',
     questions: [], access_code: '1234', created_at: '2026-10-20T00:00:00Z' };
   let values: any;
@@ -31,7 +31,7 @@ function setup({ courseOwner = 'teacher', courseError = null as any, writeError 
   mockFrom.mockImplementation(table => {
     if (table === 'teacher_quizzes') return query;
     if (table === 'courses') return { select: () => ({ eq: (_key: string, id: string) => ({
-      single: async () => ({ data: courseError ? null : { id, created_by: courseOwner, title: 'Selected course' }, error: courseError }),
+      single: async () => ({ data: courseError ? null : { id, created_by: courseOwner, title: 'Selected course', is_published: coursePublished }, error: courseError }),
     }) }) };
     throw new Error(`Unexpected table ${table}`);
   });
@@ -56,6 +56,13 @@ test('an older client omitting courseId preserves the existing course and can cl
   expect(stored.course_id).toBe('course-old');
   expect(stored.scheduled_start).toBeNull();
   expect(write.mock.calls[0][0]).not.toHaveProperty('course_id');
+});
+
+test('rejects assigning an exam to an unpublished course before writing', async () => {
+  const { stored, write } = setup({ coursePublished: false });
+  await expect(quizService.updateQuiz('exam', 'teacher', payload)).rejects.toMatchObject({ statusCode: 403 });
+  expect(stored.course_id).toBe('course-old');
+  expect(write).not.toHaveBeenCalled();
 });
 
 test('rejects moving an exam into another teacher\'s course before writing', async () => {

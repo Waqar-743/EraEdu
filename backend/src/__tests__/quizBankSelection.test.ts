@@ -24,7 +24,7 @@ const bankRows = [0, 1, 2].map((index) => ({
 function setupBank(rows = bankRows, topicCourseId = 'course-1') {
   let savedQuestions: any[] = [];
   mockFrom.mockImplementation((table: string) => {
-    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course-1', created_by: 'teacher-1', title: 'Course' }, error: null }) }) }) };
+    if (table === 'courses') return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'course-1', created_by: 'teacher-1', title: 'Course', is_published: true }, error: null }) }) }) };
     if (table === 'questions') return { select: () => ({ in: async (_column: string, ids: string[]) => ({ data: rows.filter((row) => ids.includes(row.id)), error: null }) }) };
     if (table === 'topics') return { select: () => ({ in: async () => ({ data: [{ id: 'topic-1', course_id: topicCourseId }], error: null }) }) };
     if (table === 'organization_members') return { select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) };

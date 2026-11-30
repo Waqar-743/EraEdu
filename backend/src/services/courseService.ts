@@ -243,6 +243,7 @@ export const courseService = {
       difficulty: courseData.difficulty || 'Beginner',
       created_by: teacherId,
       course_code: courseCode,
+      ...(typeof courseData.isPublished === 'boolean' ? { is_published: courseData.isPublished } : {}),
     };
     insertData.max_students = capacity;
 

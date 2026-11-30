@@ -40,12 +40,12 @@ function setup({ published = true as boolean | null, enrolled = true, completed 
 }
 beforeEach(() => { mockFrom.mockReset(); mockRpc.mockReset(); });
 
-test.each([true, false, null])('an enrolled student can preview a code exam regardless of course publication (%s)', async published => {
+test.each([false, null])('an enrolled student cannot preview a code exam on an unpublished course (%s)', async published => {
   const { write } = setup({ published });
   const response = await request(app).get('/preview/1234');
-  expect(response.status).toBe(200);
-  expect(response.body.data.quiz).toMatchObject({ courseTitle: 'Selected course', alreadySubmitted: false });
-  expect(JSON.stringify(response.body)).not.toMatch(/Hidden question|Hidden answer|correctAnswer|answerText/);
+  expect(response.status).toBe(403);
+  expect(response.body.error.message).toMatch(/not published/i);
+  expect(response.body).not.toHaveProperty('data');
   expect(write).not.toHaveBeenCalled();
 });
 
