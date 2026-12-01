@@ -4,8 +4,9 @@
     "bom1"
   ],
   "env": {
+    "FRONTEND_URL": "https://era-edu-mtoc.vercel.app",
     "GITHUB_PAGES_ORIGIN": "https://muhammadayantoorie-creator.github.io",
-    "ALLOWED_ORIGINS": "https://waqar-743.github.io"
+    "ALLOWED_ORIGINS": "https://waqar-743.github.io,https://era-edu-mtoc.vercel.app"
   },
   "builds": [
     {

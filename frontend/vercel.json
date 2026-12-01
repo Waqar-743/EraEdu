@@ -2,6 +2,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "env": {
+    "VITE_API_URL": "https://era-edu.vercel.app/api"
+  },
   "rewrites": [
     {
       "source": "/(.*)",
