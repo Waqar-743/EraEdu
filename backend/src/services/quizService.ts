@@ -15,8 +15,22 @@ interface QuizQuestion {
   difficulty: string;
   explanation?: string;
   timeLimit?: number;
+  points?: number;
   questionType?: 'multipleChoice' | 'shortAnswer';
   answerText?: string;
+}
+
+const MIN_QUESTION_POINTS = 1;
+const MAX_QUESTION_POINTS = 1000;
+
+export function questionPoints(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= MIN_QUESTION_POINTS && value <= MAX_QUESTION_POINTS
+    ? value
+    : 1;
+}
+
+export function totalQuestionPoints(questions: Array<{ points?: unknown }>): number {
+  return (Array.isArray(questions) ? questions : []).reduce((sum, question) => sum + questionPoints(question?.points), 0);
 }
 
 interface QuizData {
@@ -62,10 +76,12 @@ async function createdQuizResponse(quiz: any) {
     const { data: course } = await supabase.from('courses').select('title').eq('id', quiz.course_id).single();
     if (course?.title) courseTitle = course.title;
   } catch { /* The saved exam remains the authoritative result. */ }
+  const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
   return {
     _id: quiz.id, title: quiz.title, description: quiz.description,
     courseId: quiz.course_id, courseTitle, timeLimit: quiz.time_limit,
-    questions: quiz.questions, accessCode: quiz.access_code,
+    totalMarks: totalQuestionPoints(questions),
+    questions, accessCode: quiz.access_code,
     scheduledStart: quiz.scheduled_start, cameraMonitoring: quiz.camera_monitoring !== false,
     violationLimit: quiz.violation_limit ?? 3, createdAt: quiz.created_at,
   };
@@ -191,6 +207,7 @@ export function normalizeAttemptAnswers(
     answeredQuestions.add(questionIndex);
 
     const isShortAnswer = question.questionType === 'shortAnswer' || !question.options || question.options.length === 0;
+    const pts = questionPoints(question.points);
     if (isShortAnswer) {
       if (typeof answer.selectedAnswer !== 'string') {
         throw submissionError('Short-answer responses must be text');
@@ -198,7 +215,7 @@ export function normalizeAttemptAnswers(
       const submitted = answer.selectedAnswer.trim().toLowerCase();
       const expected = String(question.answerText ?? '').trim().toLowerCase();
       const isCorrect = Boolean(submitted && expected && submitted === expected);
-      if (isCorrect) score++;
+      if (isCorrect) score += pts;
       return {
         questionId: `${quizId}-q${questionIndex}`,
         selectedAnswer: answer.selectedAnswer,
@@ -232,7 +249,7 @@ export function normalizeAttemptAnswers(
 
     const selectedAnswer = optionOrderForAttempt(question.options.length, attemptId, questionIndex)[displayedOptionIndex];
     const isCorrect = selectedAnswer === question.correctAnswer;
-    if (isCorrect) score++;
+    if (isCorrect) score += pts;
     return {
       questionId: `${quizId}-q${questionIndex}`,
       selectedAnswer,
@@ -399,6 +416,7 @@ function computeOverallDeadline(attempt: any, snapshot: TeacherQuizSnapshot): st
       description: snapshot.description || '',
       courseId: snapshot.course_id || null,
       timeLimit: Number(snapshot.time_limit || 0),
+      totalPoints: totalQuestionPoints(questions),
       cameraMonitoring: snapshot.camera_monitoring !== false,
       violationLimit: Number(snapshot.violation_limit || 3),
       questions: questionOrderForAttempt(questions.length, String(attempt.id)).map((questionIndex) => {
@@ -411,6 +429,7 @@ function computeOverallDeadline(attempt: any, snapshot: TeacherQuizSnapshot): st
           difficulty: question.difficulty,
           questionType: question.questionType,
           timeLimit: question.timeLimit,
+          points: questionPoints(question.points),
         };
       }),
     },
@@ -480,12 +499,18 @@ export function snapshotBankQuestion(row: any): QuizQuestion {
     answerText: questionType === 'shortAnswer' ? String(row.correct_answers?.[0] || '') : undefined,
     difficulty: row.difficulty || 'Medium',
     timeLimit: Number.isInteger(row.time_limit) && row.time_limit > 0 ? row.time_limit : 60,
+    points: questionPoints(row.points),
   };
 }
 
 function sanitizeQuizQuestion(question: QuizQuestion): QuizQuestion {
   const { explanation: _removedExplanation, ...rest } = question;
-  return rest;
+  const isShortAnswer = rest.questionType === 'shortAnswer';
+  return {
+    ...rest,
+    ...(isShortAnswer ? { options: [], correctAnswer: -1, questionType: 'shortAnswer' as const } : {}),
+    points: questionPoints(rest.points),
+  };
 }
 
 type TopicSnapshotQuestion = {
@@ -495,6 +520,7 @@ type TopicSnapshotQuestion = {
   correctAnswer: number;
   difficulty: string;
   timeLimit: number;
+  points: number;
 };
 
 function topicSnapshotQuestion(row: any): TopicSnapshotQuestion {
@@ -510,6 +536,7 @@ function topicSnapshotQuestion(row: any): TopicSnapshotQuestion {
     correctAnswer: question.correctAnswer,
     difficulty: question.difficulty,
     timeLimit: question.timeLimit || 60,
+    points: questionPoints(question.points),
   };
 }
 
@@ -524,7 +551,7 @@ function topicRemainingSeconds(attempt: { started_at: string; answers?: any[] },
 }
 
 function publicTopicQuestion(question: TopicSnapshotQuestion, remainingSeconds: number) {
-  return { _id: question.id, content: question.text, options: question.options, difficulty: question.difficulty, timeLimit: question.timeLimit, remainingSeconds };
+  return { _id: question.id, content: question.text, options: question.options, difficulty: question.difficulty, timeLimit: question.timeLimit, points: questionPoints(question.points), remainingSeconds };
 }
 
 function topicError(message: string, statusCode: number) {
@@ -560,6 +587,14 @@ function validateQuizPayload(data: QuizData) {
     }
     if (q.text.length > MAX_QUESTION_TEXT_LEN) {
       throw err(`Question ${i + 1}: text exceeds ${MAX_QUESTION_TEXT_LEN} characters`);
+    }
+    if (q.questionType !== undefined && q.questionType !== 'multipleChoice' && q.questionType !== 'shortAnswer') {
+      throw err(`Question ${i + 1}: questionType must be multipleChoice or shortAnswer`);
+    }
+    if (q.points !== undefined && q.points !== null) {
+      if (typeof q.points !== 'number' || !Number.isInteger(q.points) || q.points < MIN_QUESTION_POINTS || q.points > MAX_QUESTION_POINTS) {
+        throw err(`Question ${i + 1}: points must be a whole number between ${MIN_QUESTION_POINTS} and ${MAX_QUESTION_POINTS}`);
+      }
     }
     const isShortAnswer = q.questionType === 'shortAnswer';
     if (!isShortAnswer) {
@@ -704,11 +739,12 @@ export const quizService = {
       const byId = new Map(rows.map((row: any) => [row.id, row]));
       bankQuestions = bankIds.map((id) => snapshotBankQuestion(byId.get(id)));
     }
-    const questions = [
-      ...(Array.isArray(data.questions) ? data.questions.map(sanitizeQuizQuestion) : []),
+    const rawQuestions = [
+      ...(Array.isArray(data.questions) ? data.questions : []),
       ...bankQuestions,
     ];
-    validateQuizPayload({ ...data, questions });
+    validateQuizPayload({ ...data, questions: rawQuestions });
+    const questions = rawQuestions.map(sanitizeQuizQuestion);
 
     // Generate unique 4-digit access code
     const accessCode = await this.generateUniqueCode();
@@ -782,20 +818,24 @@ export const quizService = {
       courseMap = new Map((courses || []).map((c: any) => [c.id, c.title]));
     }
     
-    return (quizzes || []).map((q: any) => ({
-      _id: q.id,
-      title: q.title,
-      description: q.description,
-      courseId: q.course_id,
-      courseTitle: q.course_id ? (courseMap.get(q.course_id) || 'Unknown Course') : 'General',
-      timeLimit: q.time_limit,
-      questions: q.questions || [],
-      accessCode: q.access_code,
-      scheduledStart: q.scheduled_start,
-      cameraMonitoring: q.camera_monitoring !== false,
-      violationLimit: q.violation_limit ?? 3,
-      createdAt: q.created_at,
-    }));
+    return (quizzes || []).map((q: any) => {
+      const questions = Array.isArray(q.questions) ? q.questions : [];
+      return {
+        _id: q.id,
+        title: q.title,
+        description: q.description,
+        courseId: q.course_id,
+        courseTitle: q.course_id ? (courseMap.get(q.course_id) || 'Unknown Course') : 'General',
+        timeLimit: q.time_limit,
+        totalMarks: totalQuestionPoints(questions),
+        questions,
+        accessCode: q.access_code,
+        scheduledStart: q.scheduled_start,
+        cameraMonitoring: q.camera_monitoring !== false,
+        violationLimit: q.violation_limit ?? 3,
+        createdAt: q.created_at,
+      };
+    });
   },
 
   async updateQuiz(quizId: string, teacherId: string, data: QuizData) {
@@ -1002,10 +1042,11 @@ export const quizService = {
       const { data: topicQuiz, error: topicQuizError } = await supabase.from('quizzes')
         .select('title, description').eq('id', attempt.quiz_id).maybeSingle();
       if (topicQuizError) throw new Error(topicQuizError.message);
+      const maxScore = totalQuestionPoints(snapshot);
       return {
-        id: attempt.id, score: attempt.score, maxScore: snapshot.length, isTopicExam: true,
+        id: attempt.id, score: attempt.score, maxScore, isTopicExam: true,
         autoSubmitted: attempt.auto_submitted === true, submissionReason: attempt.submission_reason || null,
-        percentage: Math.round((Number(attempt.score || 0) / snapshot.length) * 100),
+        percentage: maxScore > 0 ? Math.round((Number(attempt.score || 0) / maxScore) * 100) : 0,
         status: attempt.status, startedAt: attempt.started_at, completedAt: attempt.completed_at,
         answers: attempt.answers || [], reviewPending: false, reviewStatus: 'reviewed',
         quiz: {
@@ -1313,7 +1354,7 @@ export const quizService = {
         }
       }
 
-      const maxScore = Number(result.max_score ?? questions.length);
+      const maxScore = Number(result.max_score ?? totalQuestionPoints(questions));
       const score = Number(result.score || 0);
       return {
         ...(canReleaseStudentResult(result) ? {
@@ -1402,7 +1443,7 @@ export const quizService = {
     const startedAt = new Date();
     const { data: created, error: attemptError } = await supabase.from('quiz_attempts').insert([{
       user_id: userId, quiz_id: published.id, topic_id: topicId, difficulty: targetDifficulty,
-      started_at: startedAt, status: 'in-progress', score: 0, max_score: snapshot.length,
+      started_at: startedAt, status: 'in-progress', score: 0, max_score: totalQuestionPoints(snapshot),
       total_questions: snapshot.length, answers: [], topic_question_snapshot: snapshot,
     }]).select('id').single();
     if (attemptError) {
@@ -1462,7 +1503,7 @@ export const quizService = {
     const nextAnswers = [...savedAnswers, { questionId, selectedAnswer: answer === -1 ? null : answer, isCorrect, answeredAt: new Date().toISOString() }];
     const isComplete = nextAnswers.length === snapshot.length;
     const update = supabase.from('quiz_attempts').update({
-      answers: nextAnswers, score: Number(attempt.score || 0) + (isCorrect ? 1 : 0),
+      answers: nextAnswers, score: Number(attempt.score || 0) + (isCorrect ? questionPoints(question.points) : 0),
       ...(isComplete ? { status: 'completed', completed_at: new Date() } : {}),
     }).eq('id', attemptId).eq('user_id', userId).eq('status', 'in-progress')
       .eq('answers', JSON.stringify(savedAnswers));

@@ -139,10 +139,18 @@ const TeacherQuestions = () => {
       render: (q: QuestionWithMeta) => getDifficultyBadge(q.difficulty.toLowerCase()),
     },
     {
+      key: 'points' as keyof QuestionWithMeta,
+      header: 'Points',
+      render: (q: QuestionWithMeta) => {
+        const pts = typeof q.points === 'number' && q.points > 0 ? q.points : 1;
+        return <span className="font-medium text-ink-700">{pts} {pts === 1 ? 'pt' : 'pts'}</span>;
+      },
+    },
+    {
       key: 'options' as keyof QuestionWithMeta,
-      header: 'Options',
+      header: 'Type',
       render: (q: QuestionWithMeta) => (
-        <span className="text-ink-600">{q.questionType === 'shortAnswer' ? 'Short answer' : `${q.options.length} options`}</span>
+        <span className="text-ink-600">{q.questionType === 'shortAnswer' ? 'Short question' : `MCQ (${q.options.length} options)`}</span>
       ),
     },
     {

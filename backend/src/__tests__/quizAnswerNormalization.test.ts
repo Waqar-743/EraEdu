@@ -64,6 +64,20 @@ describe('normalized teacher-quiz answers', () => {
   ])('rejects invalid answer payloads: %s', (answers, message) => {
     expect(() => normalizeAttemptAnswers(quizId, 'attempt-invalid', questions, answers as any)).toThrow(message);
   });
+
+  it('awards per-question points across mixed MCQ and short-answer questions', () => {
+    const weightedQuestions = [
+      { text: 'Q1', options: ['A', 'B', 'C'], correctAnswer: 0, difficulty: 'Easy', points: 4 },
+      { text: 'Q2', options: [], correctAnswer: -1, questionType: 'shortAnswer' as const, answerText: 'photon', difficulty: 'Hard', points: 6 },
+    ];
+    const attemptId = 'attempt-weighted';
+    const displayedRight = optionOrderForAttempt(3, attemptId, 0).indexOf(0);
+    const result = normalizeAttemptAnswers(quizId, attemptId, weightedQuestions, [
+      { questionId: `${quizId}-q0`, selectedAnswer: displayedRight },
+      { questionId: `${quizId}-q1`, selectedAnswer: 'Photon' },
+    ]);
+    expect(result.score).toBe(10);
+  });
 });
 
 function setupSnapshotSubmission({ status = 'in-progress', score = 0 }: { status?: string; score?: number } = {}) {

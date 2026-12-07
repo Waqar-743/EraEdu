@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQuestionAssessmentPayload } from '../src/services/questionAssessment.ts';
+import {
+  buildExamPayload,
+  buildQuestionAssessmentPayload,
+  calculateTotalPoints,
+} from '../src/services/questionAssessment.ts';
 
 const draft = (overrides = {}) => ({
   questionTitle: '  Chapter questions  ',
@@ -13,9 +17,9 @@ const draft = (overrides = {}) => ({
   ...overrides,
 });
 const bank = [
-  { _id: 'mcq-1', courseId: 'course-1', topicId: 'topic-1', questionType: 'multipleChoice', timeLimit: 90 },
-  { _id: 'written-1', courseId: 'course-1', topicId: 'topic-2', questionType: 'shortAnswer', timeLimit: 60 },
-  { _id: 'unused', courseId: 'course-1', topicId: 'topic-1', questionType: 'multipleChoice', timeLimit: 900 },
+  { _id: 'mcq-1', courseId: 'course-1', topicId: 'topic-1', questionType: 'multipleChoice', timeLimit: 90, points: 3 },
+  { _id: 'written-1', courseId: 'course-1', topicId: 'topic-2', questionType: 'shortAnswer', timeLimit: 60, points: 7 },
+  { _id: 'unused', courseId: 'course-1', topicId: 'topic-1', questionType: 'multipleChoice', timeLimit: 900, points: 2 },
 ];
 
 test('Question assessments can use multiple bank questions without a manual placeholder', () => {
@@ -38,7 +42,7 @@ test('manual questions and bank selections share the total time and preserve the
   assert.equal(payload.scheduledStart, '2026-11-10T12:00:00.000Z');
   assert.deepEqual(payload.questions, [{
     text: 'Explain your reasoning', options: [], correctAnswer: -1, questionType: 'shortAnswer',
-    difficulty: 'Hard', timeLimit: 45,
+    difficulty: 'Hard', timeLimit: 45, points: 1,
   }]);
   assert.deepEqual(payload.bankQuestionIds, ['mcq-1']);
 });
@@ -49,6 +53,7 @@ test('manual-only assessments remain supported and use the default question time
   }), [], bank);
   assert.equal(payload.timeLimit, 1);
   assert.equal(payload.questions[0].timeLimit, 60);
+  assert.equal(payload.questions[0].points, 1);
   assert.deepEqual(payload.bankQuestionIds, []);
 });
 
@@ -75,4 +80,83 @@ test('later selection changes do not mutate the submitted assessment', () => {
   ids.push('written-1');
   assert.deepEqual(payload.bankQuestionIds, ['mcq-1']);
   assert.equal(payload.timeLimit, 2);
+});
+
+test('unified exam payload mixes MCQ and Short Question cards with per-question points', () => {
+  const payload = buildExamPayload({
+    title: '  Midterm Mixed Exam  ',
+    description: 'MCQs plus short questions',
+    courseId: 'course-1',
+    scheduledStart: null,
+    cameraMonitoring: true,
+    violationLimit: 3,
+    questions: [
+      {
+        text: 'What is 2 + 2?',
+        questionType: 'multipleChoice',
+        options: ['3', '4', '5', '6'],
+        correctAnswer: 1,
+        difficulty: 'Easy',
+        timeLimit: 60,
+        points: 5,
+      },
+      {
+        text: 'Explain photosynthesis.',
+        questionType: 'shortAnswer',
+        options: ['', '', '', ''],
+        correctAnswer: 0,
+        difficulty: 'Hard',
+        timeLimit: 120,
+        points: 10,
+      },
+    ],
+  }, ['mcq-1'], bank, false);
+
+  assert.equal(payload.title, 'Midterm Mixed Exam');
+  assert.equal(payload.timeLimit, 5);
+  assert.deepEqual(payload.bankQuestionIds, ['mcq-1']);
+  assert.deepEqual(payload.questions, [
+    {
+      text: 'What is 2 + 2?',
+      options: ['3', '4', '5', '6'],
+      correctAnswer: 1,
+      questionType: 'multipleChoice',
+      difficulty: 'Easy',
+      timeLimit: 60,
+      points: 5,
+    },
+    {
+      text: 'Explain photosynthesis.',
+      options: [],
+      correctAnswer: -1,
+      questionType: 'shortAnswer',
+      difficulty: 'Hard',
+      timeLimit: 120,
+      points: 10,
+    },
+  ]);
+  assert.equal(calculateTotalPoints(payload.questions, [bank[0]]), 18);
+});
+
+test('unified exam payload validates MCQ options and per-question points bounds', () => {
+  const base = {
+    title: 'Quiz',
+    description: '',
+    courseId: 'course-1',
+    scheduledStart: null,
+    cameraMonitoring: true,
+    violationLimit: 3,
+  };
+  assert.throws(() => buildExamPayload({
+    ...base,
+    questions: [{ text: 'Missing opt', questionType: 'multipleChoice', options: ['A', ''], correctAnswer: 0, difficulty: 'Easy', timeLimit: 60, points: 2 }],
+  }, [], bank), /all options must be filled/);
+  assert.throws(() => buildExamPayload({
+    ...base,
+    questions: [{ text: 'Bad points', questionType: 'shortAnswer', difficulty: 'Easy', timeLimit: 60, points: 0 }],
+  }, [], bank), /points must be a whole number between 1 and 1000/);
+  assert.throws(() => buildExamPayload({
+    ...base,
+    questions: [{ text: 'Too many points', questionType: 'shortAnswer', difficulty: 'Easy', timeLimit: 60, points: 1001 }],
+  }, [], bank), /points must be a whole number between 1 and 1000/);
 });

@@ -52,6 +52,7 @@ interface AttemptResult {
       correctAnswer: number;
       explanation?: string;
       questionType?: 'multipleChoice' | 'shortAnswer';
+      points?: number;
     }[];
   };
   teacherFeedback?: string;
@@ -197,7 +198,7 @@ const TeacherQuizResultsPage = () => {
             </div>
             <div className="text-center p-4 bg-green-50 rounded-lg">
               <p className="text-4xl font-bold text-green-600">{result.score ?? 0}/{result.maxScore ?? 0}</p>
-              <p className="text-sm text-ink-500">Correct</p>
+              <p className="text-sm text-ink-500">Points</p>
             </div>
             <div className={`text-center p-4 rounded-lg ${
               result.violations?.length > 0 ? 'bg-red-50' : 'bg-ink-50'
@@ -268,6 +269,7 @@ const TeacherQuizResultsPage = () => {
               const selectedIndex = typeof userAnswer?.selectedAnswer === 'number' ? userAnswer.selectedAnswer : -1;
               const isCorrect = userAnswer?.isCorrect === true;
               const isShortAnswer = question.questionType === 'shortAnswer' || !question.options?.length;
+              const pts = typeof question.points === 'number' && question.points > 0 ? question.points : 1;
 
               return (
                 <div key={qIndex} className="border rounded-lg p-4">
@@ -277,9 +279,19 @@ const TeacherQuizResultsPage = () => {
                     ) : (
                       <XCircleIcon className="h-6 w-6 text-red-500 flex-shrink-0" />
                     )}
-                    <div>
-                      <p className="font-medium text-ink-900">Question {qIndex + 1}</p>
-                      <p className="text-ink-700">{question.text}</p>
+                    <div className="flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium text-ink-900">Question {qIndex + 1}</p>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center rounded-full bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-700">
+                            {isShortAnswer ? 'Short Question' : 'MCQ'}
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">
+                            {pts} {pts === 1 ? 'pt' : 'pts'}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-ink-700 mt-1">{question.text}</p>
                     </div>
                   </div>
 

@@ -11,7 +11,7 @@ export const createQuestions = asyncHandler(async (req: Request, res: Response) 
 export const createQuestion = asyncHandler(async (req: Request, res: Response) => {
   const { 
     topicId, questionText, questionType, options, 
-    correctAnswer, correctAnswers, difficulty 
+    correctAnswer, correctAnswers, difficulty, points 
   } = req.body;
   const userId = req.user!._id;
 
@@ -32,6 +32,7 @@ export const createQuestion = asyncHandler(async (req: Request, res: Response) =
       correctAnswer,
       correctAnswers,
       difficulty,
+      points,
       createdBy: userId,
     });
 

@@ -30,7 +30,7 @@ export interface QuizOpeningDetails {
   aiGenerated?: boolean;
   status?: 'Draft' | 'Scheduled' | 'Published' | string;
   violationLimit?: number;
-  questions?: Array<{ text: string; options?: string[]; correctAnswer?: number }>;
+  questions?: Array<{ text: string; options?: string[]; correctAnswer?: number; questionType?: string; points?: number }>;
 }
 
 interface Props {
@@ -317,7 +317,20 @@ const QuizOpeningConfirmationModal = ({ isOpen, quiz, onClose, onEdit, onOpen }:
                     <div className="mt-5 rounded-2xl border border-ink-200 bg-white/60 p-5 dark:border-white/10 dark:bg-white/[0.04]">
                       <h3 className="font-bold text-ink-900 dark:text-white">Question preview</h3>
                       <div className="mt-3 max-h-56 space-y-3 overflow-y-auto pr-2">
-                        {(quiz.questions || []).map((question, index) => <div key={index} className="rounded-xl bg-ink-100/80 p-3"><p className="text-sm font-semibold text-ink-900 dark:text-white">{index + 1}. {question.text}</p><p className="mt-1 text-xs text-ink-500">{question.options?.length || 0} options · Correct answer {question.correctAnswer === undefined ? 'not set' : `option ${question.correctAnswer + 1}`}</p></div>)}
+                        {(quiz.questions || []).map((question, index) => {
+                          const isShort = question.questionType === 'shortAnswer' || !question.options?.length;
+                          const pts = typeof question.points === 'number' && question.points > 0 ? question.points : 1;
+                          return (
+                            <div key={index} className="rounded-xl bg-ink-100/80 p-3">
+                              <p className="text-sm font-semibold text-ink-900 dark:text-white">{index + 1}. {question.text}</p>
+                              <p className="mt-1 text-xs text-ink-500">
+                                {isShort
+                                  ? `Short question · Teacher graded · ${pts} ${pts === 1 ? 'pt' : 'pts'}`
+                                  : `MCQ · ${question.options?.length || 0} options · Correct answer ${question.correctAnswer === undefined ? 'not set' : `option ${question.correctAnswer + 1}`} · ${pts} ${pts === 1 ? 'pt' : 'pts'}`}
+                              </p>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   </motion.section>

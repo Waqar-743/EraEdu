@@ -42,8 +42,13 @@ test('editing can select the first answer and clears any legacy explanation', as
 });
 test('short answers allow teacher-graded question-only storage without extra explanation details', async () => {
   const { stored } = setup();
-  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: [], correctAnswer: undefined });
-  expect(stored).toMatchObject({ correct_answer: null, correct_answers: [], options: [], explanation: '' });
+  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: [], correctAnswer: undefined, points: 7 });
+  expect(stored).toMatchObject({ correct_answer: null, correct_answers: [], options: [], explanation: '', points: 7 });
+});
+test.each([0, -1, 1001, 2.5])('invalid question points fail before any write (%s)', async invalidPoints => {
+  const { write } = setup();
+  await expect(questionService.createQuestion({ ...input, points: invalidPoints })).rejects.toMatchObject({ statusCode: 400 });
+  expect(write).not.toHaveBeenCalled();
 });
 test.each([
   [{ explanation: 'Canonical' }, 'Canonical'],

@@ -367,7 +367,7 @@ const TeacherSubmissions = () => {
                   <p className="text-3xl font-bold text-green-600">
                     {selectedSubmission.score}/{selectedSubmission.maxScore}
                   </p>
-                  <p className="text-sm text-ink-500">Correct Answers</p>
+                  <p className="text-sm text-ink-500">Auto Points</p>
                 </div>
                 <div className="bg-primary-50 rounded-lg p-4 text-center">
                   <p className="text-sm font-medium text-primary-700">
@@ -389,6 +389,7 @@ const TeacherSubmissions = () => {
                       const selectedIndex = typeof answer?.selectedAnswer === 'number' ? answer.selectedAnswer : -1;
                       const isCorrect = answer?.isCorrect === true;
                       const isShortAnswer = question.questionType === 'shortAnswer' || !question.options?.length;
+                      const pts = typeof question.points === 'number' && question.points > 0 ? question.points : 1;
 
                       return (
                         <div key={qIndex} className="border rounded-lg p-4">
@@ -399,7 +400,17 @@ const TeacherSubmissions = () => {
                               <span className="h-6 w-6 rounded-full bg-red-100 flex items-center justify-center text-red-600 text-sm font-bold">✗</span>
                             )}
                             <div className="flex-1">
-                              <p className="font-medium text-ink-900">Q{qIndex + 1}: {question.text}</p>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-medium text-ink-900">Q{qIndex + 1}: {question.text}</p>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="inline-flex items-center rounded-full bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-700">
+                                    {isShortAnswer ? 'Short Question' : 'MCQ'}
+                                  </span>
+                                  <span className="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">
+                                    {pts} {pts === 1 ? 'pt' : 'pts'}
+                                  </span>
+                                </div>
+                              </div>
                               {isShortAnswer ? (
                                 <div className="mt-2 rounded bg-ink-50 p-2 text-sm text-ink-700">
                                   <span className="font-medium">Student response:</span>{' '}

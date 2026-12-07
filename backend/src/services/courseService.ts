@@ -2,6 +2,7 @@ import { supabase } from '../config/supabase';
 import { emailService } from './emailService';
 import { canonicalCourseCategory, normalizeCourseCategory } from './courseCategory';
 import { explainProtectedDelete, requireAssessmentHistoryProtection } from './assessmentHistoryPolicy';
+import { normalizeQuestionPoints } from './questionService';
 
 // This endpoint is public. Join codes and ownership/institution identifiers
 // belong to the authenticated management responses only.
@@ -560,7 +561,9 @@ export const courseService = {
       text: q.content || q.question_text,
       options: q.options || [],
       correctAnswer: q.correct_answer,
+      questionType: q.question_type || 'multipleChoice',
       difficulty: q.difficulty,
+      points: Number.isInteger(q.points) && q.points >= 1 && q.points <= 1000 ? q.points : 1,
       topicId: q.topic_id,
       explanation: q.explanation,
     }));
@@ -591,6 +594,7 @@ export const courseService = {
       }
     }
 
+    const points = normalizeQuestionPoints(questionData.points);
     const { data: question, error } = await supabase
       .from('questions')
       .insert([{
@@ -601,6 +605,7 @@ export const courseService = {
         correct_answers: questionData.answerText ? [questionData.answerText] : (questionData.correctAnswers || []),
         question_type: questionData.questionType || (questionData.answerText ? 'shortAnswer' : 'multipleChoice'),
         difficulty: questionData.difficulty,
+        points,
         topic_id: topicId,
         explanation: '',
         created_by: teacherId,
@@ -619,7 +624,9 @@ export const courseService = {
       options: question.options,
       correctAnswer: question.correct_answer,
       answerText: question.correct_answers?.[0] || '',
+      questionType: question.question_type || 'multipleChoice',
       difficulty: question.difficulty,
+      points: Number.isInteger(question.points) && question.points >= 1 && question.points <= 1000 ? question.points : 1,
       topicId: question.topic_id,
       explanation: question.explanation,
     };
@@ -629,7 +636,7 @@ export const courseService = {
     // Get question and verify ownership
     const { data: question } = await supabase
       .from('questions')
-      .select('topic_id, created_by')
+      .select('topic_id, created_by, points')
       .eq('id', questionId)
       .single();
 
@@ -661,6 +668,9 @@ export const courseService = {
       throw courseError('Not authorized to update this question', 403);
     }
 
+    const existingPoints = Number.isInteger(question.points) && question.points >= 1 && question.points <= 1000 ? question.points : 1;
+    const points = normalizeQuestionPoints(questionData.points, existingPoints);
+
     const { data: updated, error } = await supabase
       .from('questions')
       .update({
@@ -671,6 +681,7 @@ export const courseService = {
         correct_answers: questionData.answerText ? [questionData.answerText] : (questionData.correctAnswers || []),
         question_type: questionData.questionType || (questionData.answerText ? 'shortAnswer' : 'multipleChoice'),
         difficulty: questionData.difficulty,
+        points,
         explanation: '',
         updated_at: new Date().toISOString(),
       })
@@ -688,7 +699,9 @@ export const courseService = {
       options: updated.options,
       correctAnswer: updated.correct_answer,
       answerText: updated.correct_answers?.[0] || '',
+      questionType: updated.question_type || 'multipleChoice',
       difficulty: updated.difficulty,
+      points: Number.isInteger(updated.points) && updated.points >= 1 && updated.points <= 1000 ? updated.points : 1,
       topicId: updated.topic_id,
       explanation: updated.explanation,
     };
@@ -883,6 +896,7 @@ export const courseService = {
         createdBy: q.created_by,
         timeLimit: Number.isInteger(q.time_limit) && q.time_limit > 0 ? q.time_limit : 60,
         difficulty: q.difficulty,
+        points: Number.isInteger(q.points) && q.points >= 1 && q.points <= 1000 ? q.points : 1,
         topicId: q.topic_id,
         courseId: q.topic_id ? topicMap.get(q.topic_id)?.courseId : null,
         explanation: q.explanation,

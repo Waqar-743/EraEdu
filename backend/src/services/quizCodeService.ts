@@ -163,6 +163,13 @@ export const quizCodeService = {
       inProgress = serverNow.getTime() >= scheduledTime.getTime() && !isExpired;
     }
 
+    const totalPoints = Array.isArray(quiz.questions)
+      ? quiz.questions.reduce((sum: number, q: any) => {
+          const pts = Number(q?.points);
+          return sum + (Number.isInteger(pts) && pts >= 1 && pts <= 1000 ? pts : 1);
+        }, 0)
+      : 0;
+
     return {
       quiz: {
         _id: quiz.id,
@@ -172,6 +179,7 @@ export const quizCodeService = {
         courseTitle,
         timeLimit: quiz.time_limit,
         questionCount: quiz.questions?.length || 0,
+        totalPoints,
         scheduledStart: quiz.scheduled_start,
         cameraMonitoring: quiz.camera_monitoring !== false,
         serverNow: serverNow.toISOString(),

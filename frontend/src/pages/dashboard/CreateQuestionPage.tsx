@@ -14,6 +14,7 @@ const CreateQuestionPage = () => {
   const [questionType, setQuestionType] = useState<QuestionType>('multipleChoice');
   const [questionText, setQuestionText] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
+  const [points, setPoints] = useState<number>(1);
   const [loading, setLoading] = useState(false);
 
   // MCQ specific
@@ -34,6 +35,11 @@ const CreateQuestionPage = () => {
       return;
     }
 
+    if (!Number.isInteger(points) || points < 1 || points > 1000) {
+      toast.error('Points must be a whole number between 1 and 1000');
+      return;
+    }
+
     if (questionType === 'multipleChoice') {
       const filledOptions = options.filter(o => o.trim());
       if (filledOptions.length < 4) {
@@ -50,6 +56,7 @@ const CreateQuestionPage = () => {
         questionText,
         questionType,
         difficulty,
+        points,
       };
 
       if (questionType === 'multipleChoice') {
@@ -64,6 +71,7 @@ const CreateQuestionPage = () => {
       
       // Reset form
       setQuestionText('');
+      setPoints(1);
       setOptions(['', '', '', '']);
       setCorrectAnswerIndex(0);
     } catch (error: any) {
@@ -110,7 +118,7 @@ const CreateQuestionPage = () => {
                 onChange={() => setQuestionType('shortAnswer')}
                 className="h-4 w-4 text-primary-600 focus:ring-primary-500"
               />
-              <span className="ml-2 text-sm text-ink-700">Short Answer</span>
+              <span className="ml-2 text-sm text-ink-700">Short Question</span>
             </label>
           </div>
         </div>
@@ -133,25 +141,46 @@ const CreateQuestionPage = () => {
             />
           </div>
 
-          {/* Difficulty */}
-          <div className={questionType === 'multipleChoice' ? 'mb-4' : ''}>
-            <label className="block text-sm font-medium text-ink-700 mb-1">
-              Difficulty Level
-            </label>
-            <div className="flex space-x-4">
-              {(['Easy', 'Medium', 'Hard'] as Difficulty[]).map((level) => (
-                <label key={level} className="flex items-center cursor-pointer">
-                  <input
-                    type="radio"
-                    name="difficulty"
-                    value={level}
-                    checked={difficulty === level}
-                    onChange={() => setDifficulty(level)}
-                    className="h-4 w-4 text-primary-600 focus:ring-primary-500"
-                  />
-                  <span className="ml-2 text-sm text-ink-700">{level}</span>
-                </label>
-              ))}
+          {/* Difficulty & Points */}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${questionType === 'multipleChoice' ? 'mb-4' : ''}`}>
+            <div>
+              <label className="block text-sm font-medium text-ink-700 mb-1">
+                Difficulty Level
+              </label>
+              <div className="flex space-x-4 pt-1">
+                {(['Easy', 'Medium', 'Hard'] as Difficulty[]).map((level) => (
+                  <label key={level} className="flex items-center cursor-pointer">
+                    <input
+                      type="radio"
+                      name="difficulty"
+                      value={level}
+                      checked={difficulty === level}
+                      onChange={() => setDifficulty(level)}
+                      className="h-4 w-4 text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="ml-2 text-sm text-ink-700">{level}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="question-points" className="block text-sm font-medium text-ink-700 mb-1">
+                Points
+              </label>
+              <input
+                id="question-points"
+                type="number"
+                min={1}
+                max={1000}
+                step={1}
+                value={points}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setPoints(Number.isNaN(parsed) ? 1 : Math.min(1000, Math.max(1, parsed)));
+                }}
+                className="w-32 px-3 py-2 border border-ink-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                required
+              />
             </div>
           </div>
 

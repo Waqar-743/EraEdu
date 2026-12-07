@@ -16,6 +16,7 @@ interface Question {
   options: string[];
   difficulty: string;
   timeLimit: number;
+  points?: number;
   questionType?: 'multipleChoice' | 'shortAnswer';
   answerText?: string;
 }
@@ -27,6 +28,7 @@ interface QuizData {
     title: string;
     description: string;
     timeLimit: number;
+    totalPoints?: number;
     cameraMonitoring?: boolean;
     violationLimit?: number;
     questions: Question[];
@@ -919,6 +921,9 @@ const QuizTakePage = () => {
               <h1 className="text-lg font-semibold text-ink-900">{quizData.quiz.title}</h1>
               <p className="text-sm text-ink-500">
                 Question {currentQuestionIndex + 1} of {totalQuestions}
+                {typeof quizData.quiz.totalPoints === 'number' && quizData.quiz.totalPoints > 0 && (
+                  <> · {quizData.quiz.totalPoints} {quizData.quiz.totalPoints === 1 ? 'point' : 'points'} total</>
+                )}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -967,13 +972,20 @@ const QuizTakePage = () => {
           {activatingQuestion ? 'Loading the original question deadline…' : savingQuestionId ? 'Saving answer…' : activeDeadline && timeLeft === 0 ? 'This question has expired. Its saved answer is locked.' : 'Answers are saved to the server as you answer.'}
         </p>
         <div className="bg-white rounded-xl shadow-sm border p-6">
-          <div className="mb-6">
+          <div className="mb-6 flex flex-wrap items-center gap-2">
             <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${
               currentQuestion.difficulty === 'Easy'   ? 'bg-green-100 text-green-700'  :
               currentQuestion.difficulty === 'Medium' ? 'bg-yellow-100 text-yellow-700':
                                                         'bg-red-100 text-red-700'
             }`}>
               {currentQuestion.difficulty}
+            </span>
+            <span className="inline-block px-3 py-1 rounded-full text-sm font-medium bg-ink-100 text-ink-700">
+              {isShortAnswerQuestion(currentQuestion) ? 'Short Question' : 'MCQ'}
+            </span>
+            <span className="inline-block px-3 py-1 rounded-full text-sm font-semibold bg-primary-50 text-primary-700">
+              {currentQuestion.points && currentQuestion.points > 0 ? currentQuestion.points : 1}{' '}
+              {(currentQuestion.points && currentQuestion.points > 0 ? currentQuestion.points : 1) === 1 ? 'point' : 'points'}
             </span>
           </div>
 

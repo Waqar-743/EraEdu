@@ -9,7 +9,17 @@ export interface CreateQuestionInput {
   correctAnswers?: string[];
   explanation?: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
+  points?: number;
   createdBy: string;
+}
+
+export function normalizeQuestionPoints(value: unknown, fallback = 1): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  if (typeof parsed !== 'number' || !Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+    throw Object.assign(new Error('Question points must be a whole number between 1 and 1000'), { statusCode: 400 });
+  }
+  return parsed;
 }
 
 function answerIndex(value: unknown, options: string[]): number {
@@ -32,6 +42,7 @@ export const questionService = {
     const isShort = input.questionType === 'shortAnswer';
     const options = isShort ? [] : input.options || [];
     const correctAnswer = isShort ? null : answerIndex(input.correctAnswer, options);
+    const points = normalizeQuestionPoints(input.points);
     const { data, error } = await supabase
       .from('questions')
       .insert([{
@@ -43,6 +54,7 @@ export const questionService = {
         correct_answers: isShort ? (input.correctAnswers || []) : [],
         explanation: '',
         difficulty: input.difficulty,
+        points,
         created_by: input.createdBy
       }])
       .select()
@@ -127,6 +139,7 @@ export const questionService = {
     if (updates.correctAnswers) updateData.correct_answers = updates.correctAnswers;
     updateData.explanation = '';
     if (updates.difficulty) updateData.difficulty = updates.difficulty;
+    if (updates.points !== undefined) updateData.points = normalizeQuestionPoints(updates.points);
 
     const { data, error } = await supabase
       .from('questions')

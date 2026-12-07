@@ -329,6 +329,13 @@ const JoinQuizPage = () => {
                     <span>{quizDetails.quiz.questionCount} questions</span>
                   </div>
                 )}
+                {typeof quizDetails.quiz?.totalPoints === 'number' && quizDetails.quiz.totalPoints > 0 && (
+                  <div className="flex items-center gap-2 text-ink-600">
+                    <span className="font-medium text-primary-700">
+                      {quizDetails.quiz.totalPoints} {quizDetails.quiz.totalPoints === 1 ? 'point' : 'points'}
+                    </span>
+                  </div>
+                )}
               </div>
               {quizDetails.quiz?.scheduledStart && (
                 <div className="flex items-center gap-2 text-primary-700 font-medium">

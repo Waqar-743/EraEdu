@@ -144,7 +144,7 @@ const StudentQuizHistory = () => {
     },
     {
       key: 'correctAnswers' as keyof QuizHistoryItem,
-      header: 'Correct',
+      header: 'Points',
       render: (attempt: QuizHistoryItem) => (
         <span className="text-ink-600">
           {attempt.reviewStatus === 'reviewed' && attempt.correctAnswers !== null
