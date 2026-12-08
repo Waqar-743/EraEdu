@@ -65,19 +65,20 @@ const send = (body: object, role = 'teacher') => request(app).post('/api/questio
   .set('X-EraEdu-Account', role).send(body);
 
 it('creates an owned mixed question batch in one insert, preserving indexed and alternative answers', async () => {
-  const response = await send({ questions: [{ ...first, createdBy: 'forged-owner' }, second] });
+  const response = await send({ questions: [{ ...first, points: 5, createdBy: 'forged-owner' }, { ...second, points: 10 }] });
   expect(response.status).toBe(201);
   expect(writes).toHaveLength(1);
   expect(stored).toHaveLength(2);
   expect(stored[0]).toMatchObject({ id: firstId, content: 'Pick one', correct_answer: 0,
-    options: ['Alpha', 'Beta'], explanation: 'Why', created_by: 'teacher' });
-  expect(stored[1]).toMatchObject({ id: secondId, correct_answer: null, options: [], correct_answers: ['Answer', 'Alternative'] });
+    options: ['Alpha', 'Beta'], explanation: 'Why', points: 5, created_by: 'teacher' });
+  expect(stored[1]).toMatchObject({ id: secondId, correct_answer: null, options: [], correct_answers: ['Answer', 'Alternative'], points: 10 });
 });
 
 it.each([
   [undefined], [[]], [Array(101).fill(first)], [[first, { ...second, id: firstId }]],
   [[first, { ...second, questionText: ' ' }]], [[{ ...first, correctAnswer: 99 }]],
   [[{ ...second, correctAnswers: [] }]], [[{ ...first, topicId: 'not-a-uuid' }]],
+  [[{ ...first, points: 0 }]], [[{ ...first, points: 1001 }]],
 ])('rejects an invalid batch before any insert (%j)', async input => {
   expect((await send({ questions: input })).status).toBe(400);
   expect(writes).toHaveLength(0);
