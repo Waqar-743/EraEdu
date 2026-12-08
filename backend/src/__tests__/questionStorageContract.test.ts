@@ -42,8 +42,13 @@ test('editing can select the first answer and clear an explanation', async () =>
 });
 test('short answers keep their accepted answers and use nullable integer answer storage', async () => {
   const { stored } = setup();
-  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: ['Answer'], correctAnswer: undefined });
-  expect(stored).toMatchObject({ correct_answer: null, correct_answers: ['Answer'], options: [], explanation: 'Explanation' });
+  await questionService.createQuestion({ ...input, questionType: 'shortAnswer', correctAnswers: ['Answer'], correctAnswer: undefined, points: 7 });
+  expect(stored).toMatchObject({ correct_answer: null, correct_answers: ['Answer'], options: [], explanation: 'Explanation', points: 7 });
+});
+test.each([0, -1, 1001, 2.5])('invalid question points fail before any write (%s)', async invalidPoints => {
+  const { write } = setup();
+  await expect(questionService.createQuestion({ ...input, points: invalidPoints })).rejects.toMatchObject({ statusCode: 400 });
+  expect(write).not.toHaveBeenCalled();
 });
 test.each([
   [{ explanation: 'Canonical' }, 'Canonical'],

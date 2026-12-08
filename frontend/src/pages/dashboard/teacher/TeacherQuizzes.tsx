@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { DataTable, QuizOpeningConfirmationModal } from '../../../components/shared';
 import api from '../../../services/api';
 import { ExamSaveSession } from '../../../services/examSaveSession';
-import { buildQuestionAssessmentPayload } from '../../../services/questionAssessment';
+import {
+  buildExamPayload,
+  calculateTotalPoints,
+  type AssessmentQuestionType,
+} from '../../../services/questionAssessment';
 import toast from 'react-hot-toast';
 import {
   PlusIcon,
@@ -54,15 +58,18 @@ interface BankQuestion {
   courseId: string | null;
   createdBy: string;
   timeLimit: number;
+  points?: number;
 }
 
 interface QuestionItem {
   text: string;
+  questionType: AssessmentQuestionType;
   options: string[];
   correctAnswer: number;
   difficulty: string;
   explanation?: string;
   timeLimit: number; // in seconds
+  points: number;
   answerText?: string;
 }
 
@@ -93,6 +100,24 @@ const scheduleToIso = (date: string, hour: string, minute: string, period: 'AM' 
   return new Date(`${date}T${String(hour24).padStart(2, '0')}:${minute}:00`).toISOString();
 };
 
+const normalizeStoredQuestion = (q: Partial<QuestionItem>): QuestionItem => {
+  const isShort = q.questionType === 'shortAnswer' || !Array.isArray(q.options) || q.options.length === 0;
+  const points = typeof q.points === 'number' && Number.isInteger(q.points) && q.points >= 1 && q.points <= 1000
+    ? q.points
+    : 1;
+  return {
+    text: q.text || '',
+    questionType: isShort ? 'shortAnswer' : 'multipleChoice',
+    options: isShort ? ['', '', '', ''] : [...(q.options || ['', '', '', ''])],
+    correctAnswer: isShort ? 0 : (typeof q.correctAnswer === 'number' && q.correctAnswer >= 0 ? q.correctAnswer : 0),
+    difficulty: q.difficulty || 'Medium',
+    explanation: q.explanation || '',
+    timeLimit: q.timeLimit || 60,
+    points,
+    answerText: q.answerText || '',
+  };
+};
+
 const TeacherQuizzes = () => {
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [teacherCourses, setTeacherCourses] = useState<TeacherCourse[]>([]);
@@ -106,12 +131,25 @@ const TeacherQuizzes = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveSession = useRef(new ExamSaveSession());
+  const questionCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
   const [quizPendingOpen, setQuizPendingOpen] = useState<Quiz | null>(null);
-  const [formMode, setFormMode] = useState<'quiz' | 'question'>('quiz');
   const [creatingCourse, setCreatingCourse] = useState(false);
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [creatingCourseLoading, setCreatingCourseLoading] = useState(false);
+
+  const createEmptyQuestion = (questionType: AssessmentQuestionType = 'multipleChoice'): QuestionItem => ({
+    text: '',
+    questionType,
+    options: ['', '', '', ''],
+    correctAnswer: 0,
+    difficulty: 'Medium',
+    explanation: '',
+    timeLimit: 60,
+    points: 1,
+    answerText: '',
+  });
+
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -120,11 +158,7 @@ const TeacherQuizzes = () => {
     ...emptySchedule,
     cameraMonitoring: true,
     violationLimit: 3,
-    questionTitle: '',
-    questionScheduledStart: '',
-    questions: [
-      { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
-    ] as QuestionItem[],
+    questions: [createEmptyQuestion()] as QuestionItem[],
   });
 
   useEffect(() => {
@@ -135,7 +169,8 @@ const TeacherQuizzes = () => {
 
   // Calculate total time whenever questions change
   useEffect(() => {
-    const totalSeconds = formData.questions.reduce((sum, q) => sum + (q.timeLimit || 0), 0) + bankQuestions.filter((question) => selectedBankIds.includes(question._id)).reduce((sum, question) => sum + (question.timeLimit || 60), 0);
+    const totalSeconds = formData.questions.reduce((sum, q) => sum + (q.timeLimit || 0), 0)
+      + bankQuestions.filter((question) => selectedBankIds.includes(question._id)).reduce((sum, question) => sum + (question.timeLimit || 60), 0);
     const totalMinutes = Math.ceil(totalSeconds / 60);
     if (formData.timeLimit !== totalMinutes) {
       setFormData(prev => ({ ...prev, timeLimit: totalMinutes }));
@@ -150,6 +185,12 @@ const TeacherQuizzes = () => {
 
   const courseBankQuestions = bankQuestions.filter((question) => question.courseId === formData.courseId && question.topicId);
   const visibleBankQuestions = courseBankQuestions.filter((question) => bankTopicId === 'all' || question.topicId === bankTopicId);
+  const selectedBankQuestionObjects = bankQuestions.filter((question) => selectedBankIds.includes(question._id));
+  const totalExamPoints = calculateTotalPoints(formData.questions, editingQuiz ? [] : selectedBankQuestionObjects);
+  const totalQuestionCount = formData.questions.length + (editingQuiz ? 0 : selectedBankIds.length);
+  const mcqCount = formData.questions.filter((q) => q.questionType === 'multipleChoice').length
+    + (editingQuiz ? 0 : selectedBankQuestionObjects.filter((q) => q.questionType === 'multipleChoice').length);
+  const shortCount = totalQuestionCount - mcqCount;
 
   const fetchBankQuestions = async () => {
     setBankLoading(true);
@@ -171,7 +212,7 @@ const TeacherQuizzes = () => {
     if (adding && formData.questions.length === 1 && !formData.questions[0].text.trim() && formData.questions[0].options.every((option) => !option.trim())) {
       setFormData((current) => ({ ...current, questions: [] }));
     } else if (!next.length && !formData.questions.length) {
-      setFormData((current) => ({ ...current, questions: [{ text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }] }));
+      setFormData((current) => ({ ...current, questions: [createEmptyQuestion()] }));
     }
   };
 
@@ -236,7 +277,6 @@ const TeacherQuizzes = () => {
     setBankTopicId('all');
     fetchBankQuestions();
     if (quiz) {
-      setFormMode('quiz');
       setEditingQuiz(quiz);
       setFormData({
         title: quiz.title,
@@ -246,19 +286,12 @@ const TeacherQuizzes = () => {
         ...scheduleToFields(quiz.scheduledStart),
         cameraMonitoring: quiz.cameraMonitoring !== false,
         violationLimit: quiz.violationLimit ?? 3,
-        questionTitle: '',
-        questionScheduledStart: '',
-        questions: quiz.questions.length > 0 ? quiz.questions.map(q => ({
-          ...q,
-          timeLimit: q.timeLimit || 60,
-          answerText: q.answerText || ''
-        })) : [
-          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
-        ],
+        questions: quiz.questions.length > 0
+          ? quiz.questions.map(normalizeStoredQuestion)
+          : [createEmptyQuestion()],
       });
     } else {
       setEditingQuiz(null);
-      setFormMode('quiz');
       setFormData({
         title: '',
         description: '',
@@ -267,11 +300,7 @@ const TeacherQuizzes = () => {
         ...emptySchedule,
         cameraMonitoring: true,
         violationLimit: 3,
-        questionTitle: '',
-        questionScheduledStart: '',
-        questions: [
-          { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
-        ],
+        questions: [createEmptyQuestion()],
       });
     }
     setModalOpen(true);
@@ -293,14 +322,24 @@ const TeacherQuizzes = () => {
     handleOpenModal(quiz);
   };
 
-  const addQuestion = () => {
-    setFormData({
-      ...formData,
-      questions: [
-        ...formData.questions,
-        { text: '', options: ['', '', '', ''], correctAnswer: 0, difficulty: 'Medium', explanation: '', timeLimit: 60, answerText: '' }
-      ],
+  const insertQuestionAfter = (afterIndex: number) => {
+    const insertAt = Math.max(0, Math.min(afterIndex + 1, formData.questions.length));
+    setFormData((prev) => {
+      const nextQuestions = [...prev.questions];
+      nextQuestions.splice(insertAt, 0, createEmptyQuestion());
+      return { ...prev, questions: nextQuestions };
     });
+    requestAnimationFrame(() => {
+      const card = questionCardRefs.current[insertAt];
+      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
+  const addQuestion = () => {
+    setFormData((prev) => ({
+      ...prev,
+      questions: [...prev.questions, createEmptyQuestion()],
+    }));
   };
 
   const removeQuestion = (index: number) => {
@@ -315,13 +354,25 @@ const TeacherQuizzes = () => {
 
   const updateQuestion = (index: number, field: keyof QuestionItem, value: any) => {
     const newQuestions = [...formData.questions];
-    (newQuestions[index] as any)[field] = value;
+    const current = { ...newQuestions[index] };
+    if (field === 'questionType') {
+      current.questionType = value as AssessmentQuestionType;
+      if (value === 'multipleChoice' && (!Array.isArray(current.options) || current.options.length < 2)) {
+        current.options = ['', '', '', ''];
+        current.correctAnswer = 0;
+      }
+    } else {
+      (current as any)[field] = value;
+    }
+    newQuestions[index] = current;
     setFormData({ ...formData, questions: newQuestions });
   };
 
   const updateOption = (qIndex: number, oIndex: number, value: string) => {
     const newQuestions = [...formData.questions];
-    newQuestions[qIndex].options[oIndex] = value;
+    const updatedOptions = [...newQuestions[qIndex].options];
+    updatedOptions[oIndex] = value;
+    newQuestions[qIndex] = { ...newQuestions[qIndex], options: updatedOptions };
     setFormData({ ...formData, questions: newQuestions });
   };
 
@@ -329,58 +380,31 @@ const TeacherQuizzes = () => {
     e.preventDefault();
     if (saveSession.current.isSaving) return;
 
-    if (formMode === 'question') {
-      try {
-        const payload = buildQuestionAssessmentPayload(formData, selectedBankIds, bankQuestions);
-        const result = await saveSession.current.submit(payload, true, async key => {
-          setSaving(true);
-          try { return await api.post('/quizzes', payload, { headers: { 'Idempotency-Key': key } }); }
-          finally { setSaving(false); }
-        });
-        if (!result.started) return;
-
-        const questionCount = payload.questions.length + payload.bankQuestionIds.length;
-        toast.success(questionCount > 1
-          ? `${questionCount} questions created successfully`
-          : 'Question created successfully');
-        setModalOpen(false);
-        fetchQuizzes();
-      } catch (error: any) {
-        console.error('Save Question Error:', error);
-        const message = error.response?.data?.error?.message || error.response?.data?.message || error.message || 'Failed to save question';
-        toast.error(message);
-      }
+    let submitData;
+    try {
+      submitData = buildExamPayload(
+        {
+          title: formData.title,
+          description: formData.description,
+          courseId: formData.courseId,
+          scheduledStart: scheduleToIso(
+            formData.scheduledDate,
+            formData.scheduledHour,
+            formData.scheduledMinute,
+            formData.scheduledPeriod,
+          ),
+          cameraMonitoring: formData.cameraMonitoring,
+          violationLimit: formData.violationLimit,
+          questions: formData.questions,
+        },
+        selectedBankIds,
+        bankQuestions,
+        Boolean(editingQuiz),
+      );
+    } catch (validationError: any) {
+      toast.error(validationError.message || 'Please complete all required fields');
       return;
     }
-
-    if (!formData.questions.length && !selectedBankIds.length) {
-      toast.error('Add a question or select one from the bank');
-      return;
-    }
-    for (const q of formData.questions) {
-      if (!q.text.trim()) {
-        toast.error('All questions must have text');
-        return;
-      }
-      if (q.options.some((opt) => !opt.trim())) {
-        toast.error('All options must be filled');
-        return;
-      }
-    }
-
-    if (!formData.courseId) {
-      toast.error('Please select a course');
-      return;
-    }
-
-    // Convert the teacher's explicit 12-hour local time to the ISO value the API stores.
-    const submitData = {
-      ...formData,
-      timeLimit: Math.max(1, Math.ceil((formData.questions.reduce((sum, question) => sum + (question.timeLimit || 60), 0) + bankQuestions.filter((question) => selectedBankIds.includes(question._id)).reduce((sum, question) => sum + (question.timeLimit || 60), 0)) / 60)),
-      scheduledStart: scheduleToIso(formData.scheduledDate, formData.scheduledHour, formData.scheduledMinute, formData.scheduledPeriod),
-      cameraMonitoring: formData.cameraMonitoring,
-      bankQuestionIds: editingQuiz ? undefined : selectedBankIds,
-    };
 
     try {
       const result = await saveSession.current.submit(submitData, !editingQuiz, async key => {
@@ -460,10 +484,25 @@ const TeacherQuizzes = () => {
     },
     {
       key: 'questions' as keyof Quiz,
-      header: 'Questions',
-      render: (quiz: Quiz) => (
-        <span className="text-gray-600">{quiz.questions?.length || 0} questions</span>
-      ),
+      header: 'Questions & Points',
+      render: (quiz: Quiz) => {
+        const list = quiz.questions || [];
+        const points = quiz.totalMarks ?? calculateTotalPoints(list);
+        const shorts = list.filter((q) => q.questionType === 'shortAnswer' || !q.options?.length).length;
+        const mcqs = list.length - shorts;
+        const mixLabel = mcqs > 0 && shorts > 0 ? 'Mixed' : shorts > 0 ? 'Short' : 'MCQ';
+        return (
+          <div className="text-sm">
+            <span className="text-gray-700 font-medium">{list.length} {list.length === 1 ? 'question' : 'questions'}</span>
+            <span className="text-gray-500"> · {points} {points === 1 ? 'pt' : 'pts'}</span>
+            {list.length > 0 && (
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-700">
+                {mixLabel}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'timeLimit' as keyof Quiz,
@@ -556,7 +595,7 @@ const TeacherQuizzes = () => {
           className: quizPendingOpen.className,
           section: quizPendingOpen.section,
           questionCount: quizPendingOpen.questions?.length || 0,
-          totalMarks: quizPendingOpen.totalMarks,
+          totalMarks: quizPendingOpen.totalMarks ?? calculateTotalPoints(quizPendingOpen.questions || []),
           timeLimit: quizPendingOpen.timeLimit,
           passingPercentage: quizPendingOpen.passingPercentage,
           attemptsAllowed: quizPendingOpen.attemptsAllowed,
@@ -580,38 +619,11 @@ const TeacherQuizzes = () => {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 overflow-y-auto">
           <div className="bg-white rounded-xl p-6 max-w-3xl w-full mx-4 my-8 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">
-              {editingQuiz ? 'Edit Exam' : 'Create'}
+              {editingQuiz ? 'Edit Exam' : 'Create Exam'}
             </h3>
-
-            {!editingQuiz && (
-              <div className="mb-4 inline-flex rounded-lg border border-gray-300 p-1">
-                <button
-                  type="button"
-                  onClick={() => setFormMode('quiz')}
-                  disabled={saving}
-                  className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
-                    formMode === 'quiz' ? 'bg-primary-700 text-white' : 'text-gray-600 hover:bg-gray-100'
-                  }`}
-                >
-                  Exam
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setFormMode('question')}
-                  className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
-                    formMode === 'question' ? 'bg-primary-700 text-white' : 'text-gray-600 hover:bg-gray-100'
-                  }`}
-                >
-                  Question
-                </button>
-              </div>
-            )}
 
             <form onSubmit={handleSubmit} className="space-y-6">
               <fieldset disabled={saving} className="space-y-6" aria-busy={saving}>
-              {formMode === 'quiz' && (
-                <>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Exam Title</label>
@@ -646,8 +658,14 @@ const TeacherQuizzes = () => {
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Total Time (minutes)</label>
-                      <div className="w-full px-3 py-2 border border-gray-200 bg-gray-50 text-gray-500 rounded-lg">
+                      <div className="w-full px-3 py-2 border border-gray-200 bg-gray-50 text-gray-600 rounded-lg text-sm">
                         {formData.timeLimit} minutes (calculated from questions)
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Total Points</label>
+                      <div className="w-full px-3 py-2 border border-gray-200 bg-gray-50 text-gray-600 rounded-lg text-sm">
+                        {totalExamPoints} {totalExamPoints === 1 ? 'point' : 'points'} (sum of question points)
                       </div>
                     </div>
                   </div>
@@ -724,79 +742,15 @@ const TeacherQuizzes = () => {
                     </div>
                     <p className="mt-2 text-xs leading-5 text-red-700">The student's exam is automatically submitted immediately when this number of violations is reached.</p>
                   </div>
-                </>
-              )}
-
-              {formMode === 'question' && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Course</label>
-                    <select
-                      value={formData.courseId}
-                      onChange={(e) => selectCourse(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      required
-                    >
-                      <option value="">Select a course</option>
-                      {teacherCourses.map((course) => (
-                        <option key={course._id} value={course._id}>
-                          {course.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Question Title</label>
-                    <input
-                      type="text"
-                      value={formData.questionTitle}
-                      onChange={(e) => setFormData({ ...formData, questionTitle: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      placeholder="Enter question title"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Scheduled Start Time (Optional)</label>
-                    <input
-                      type="datetime-local"
-                      value={formData.questionScheduledStart}
-                      onChange={(e) => setFormData({ ...formData, questionScheduledStart: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                    />
-                    <p className="mt-1 text-xs text-gray-500">
-                      If set, students cannot start the question before this time
-                    </p>
-                  </div>
-                  <div className="md:col-span-3 flex items-start gap-3 p-3 border border-gray-200 rounded-lg bg-gray-50">
-                    <input
-                      id="cameraMonitoringQ"
-                      type="checkbox"
-                      checked={formData.cameraMonitoring}
-                      onChange={(e) => setFormData({ ...formData, cameraMonitoring: e.target.checked })}
-                      className="mt-1 h-4 w-4 text-primary-600 focus:ring-primary-500 rounded"
-                    />
-                    <label htmlFor="cameraMonitoringQ" className="text-sm text-gray-700 cursor-pointer">
-                      <span className="font-medium">Require camera monitoring</span>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        When ON, students must enable their webcam. When OFF, no camera is required.
-                      </p>
-                    </label>
-                  </div>
-                </div>
-              )}
 
               <div className="border-t pt-4">
-                <div className="flex items-center justify-between mb-4">
-                  <h4 className="text-md font-semibold text-gray-900">Questions</h4>
-                  <button
-                    type="button"
-                    onClick={addQuestion}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm bg-primary-100 text-primary-700 rounded-lg hover:bg-primary-200 transition-colors"
-                  >
-                    <PlusIcon className="h-4 w-4" />
-                    Add Question
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <h4 className="text-md font-semibold text-gray-900">
+                    Questions ({totalQuestionCount})
+                  </h4>
+                  <p className="text-xs font-medium text-gray-500">
+                    {mcqCount} MCQ · {shortCount} Short Question · {totalExamPoints} {totalExamPoints === 1 ? 'pt' : 'pts'} total
+                  </p>
                 </div>
 
                 {!editingQuiz && (
@@ -824,114 +778,204 @@ const TeacherQuizzes = () => {
                           <p className="text-sm text-gray-500">No bank questions in this course/topic yet. You can still write questions below.</p>
                         ) : (
                           <div className="max-h-48 space-y-2 overflow-y-auto">
-                            {visibleBankQuestions.map((question) => (
-                              <label key={question._id} className="flex items-start gap-2 rounded border border-gray-200 p-2 text-sm">
-                                <input type="checkbox" checked={selectedBankIds.includes(question._id)} onChange={() => toggleBankQuestion(question._id)} disabled={!['multipleChoice', 'shortAnswer'].includes(question.questionType)} className="mt-1" />
-                                <span><span className="font-medium">{question.text}</span><span className="block text-xs text-gray-500">{question.topicName} · {question.questionType === 'shortAnswer' ? 'Short answer' : question.questionType === 'multipleChoice' ? 'Multiple choice' : 'Unsupported type'} · {question.timeLimit || 60} seconds</span></span>
-                              </label>
-                            ))}
+                            {visibleBankQuestions.map((question) => {
+                              const pts = question.points && question.points > 0 ? question.points : 1;
+                              return (
+                                <label key={question._id} className="flex items-start gap-2 rounded border border-gray-200 p-2 text-sm">
+                                  <input type="checkbox" checked={selectedBankIds.includes(question._id)} onChange={() => toggleBankQuestion(question._id)} disabled={!['multipleChoice', 'shortAnswer'].includes(question.questionType)} className="mt-1" />
+                                  <span>
+                                    <span className="font-medium">{question.text}</span>
+                                    <span className="block text-xs text-gray-500">
+                                      {question.topicName} · {question.questionType === 'shortAnswer' ? 'Short question' : question.questionType === 'multipleChoice' ? 'MCQ' : 'Unsupported type'} · {pts} {pts === 1 ? 'pt' : 'pts'} · {question.timeLimit || 60} seconds
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
                           </div>
                         )}
-                        {selectedBankIds.length > 0 && <p className="mt-2 text-xs text-primary-700">{selectedBankIds.length} bank question{selectedBankIds.length === 1 ? '' : 's'} selected. Their question types and answers are kept when you save.</p>}
+                        {selectedBankIds.length > 0 && <p className="mt-2 text-xs text-primary-700">{selectedBankIds.length} bank question{selectedBankIds.length === 1 ? '' : 's'} selected. Their question types, points, and answers are kept when you save.</p>}
                       </>
                     )}
                   </div>
                 )}
 
-                <div className="space-y-6">
-                  {formData.questions.map((question, qIndex) => (
-                    <div key={qIndex} className="border border-gray-200 rounded-lg p-4 bg-gray-50">
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="font-medium text-gray-700">Question {qIndex + 1}</span>
-                        <div className="flex items-center gap-3">
-                          {/* Time Section */}
-                          <div className="flex items-center gap-2 bg-white px-2 py-1 border border-gray-300 rounded-lg">
-                            <ClockIcon className="h-4 w-4 text-gray-400" />
-                            <input
-                              type="number"
-                              min="30"
-                              max="2700"
-                              step="5"
-                              value={question.timeLimit}
-                              onChange={(e) => updateQuestion(qIndex, 'timeLimit', parseInt(e.target.value))}
-                              className="w-16 text-sm border-none focus:ring-0 p-0"
-                              placeholder="60"
-                            />
-                            <span className="text-[10px] font-bold text-gray-400 uppercase">sec</span>
+                <div className="space-y-4">
+                  {formData.questions.map((question, qIndex) => {
+                    const isMcq = question.questionType === 'multipleChoice';
+                    return (
+                      <div
+                        key={qIndex}
+                        ref={(el) => {
+                          questionCardRefs.current[qIndex] = el;
+                        }}
+                        className="border border-gray-200 rounded-lg p-4 bg-gray-50"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="font-medium text-gray-700">Question {qIndex + 1}</span>
+                            <div
+                              role="group"
+                              aria-label={`Question ${qIndex + 1} type`}
+                              className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5"
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={isMcq}
+                                onClick={() => updateQuestion(qIndex, 'questionType', 'multipleChoice')}
+                                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                                  isMcq ? 'bg-primary-700 text-white' : 'text-gray-600 hover:bg-gray-100'
+                                }`}
+                              >
+                                MCQ
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={!isMcq}
+                                onClick={() => updateQuestion(qIndex, 'questionType', 'shortAnswer')}
+                                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+                                  !isMcq ? 'bg-primary-700 text-white' : 'text-gray-600 hover:bg-gray-100'
+                                }`}
+                              >
+                                Short Question
+                              </button>
+                            </div>
                           </div>
 
-                          {/* Difficulty Section */}
-                          <select
-                            value={question.difficulty}
-                            onChange={(e) => updateQuestion(qIndex, 'difficulty', e.target.value)}
-                            className="text-sm px-2 py-1 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
-                          >
-                            <option value="Easy">Easy</option>
-                            <option value="Medium">Medium</option>
-                            <option value="Hard">Hard</option>
-                          </select>
-
-                          {(formData.questions.length > 1 || selectedBankIds.length > 0) && (
-                            <button
-                              type="button"
-                              onClick={() => removeQuestion(qIndex)}
-                              className="text-red-500 hover:text-red-700"
-                            >
-                              <TrashIcon className="h-5 w-5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <textarea
-                        value={question.text}
-                        onChange={(e) => updateQuestion(qIndex, 'text', e.target.value)}
-                        rows={2}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 mb-3"
-                        placeholder="Enter question text"
-                        required
-                      />
-
-                      {formMode === 'quiz' ? (
-                        <div className="space-y-2 mb-3">
-                          {question.options.map((option, oIndex) => (
-                            <div key={oIndex} className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {/* Points Section */}
+                            <div className="flex items-center gap-1.5 bg-white px-2 py-1 border border-gray-300 rounded-lg">
                               <input
-                                type="radio"
-                                name={`correct-${qIndex}`}
-                                checked={question.correctAnswer === oIndex}
-                                onChange={() => updateQuestion(qIndex, 'correctAnswer', oIndex)}
-                                className="h-4 w-4 text-primary-600 focus:ring-primary-500"
-                              />
-                              <input
-                                type="text"
-                                value={option}
-                                onChange={(e) => updateOption(qIndex, oIndex, e.target.value)}
-                                className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                                placeholder={`Option ${oIndex + 1}`}
+                                type="number"
+                                min="1"
+                                max="1000"
+                                step="1"
+                                value={question.points}
+                                onChange={(e) => {
+                                  const raw = parseInt(e.target.value, 10);
+                                  updateQuestion(qIndex, 'points', Number.isNaN(raw) ? 1 : Math.min(1000, Math.max(1, raw)));
+                                }}
+                                aria-label={`Question ${qIndex + 1} points`}
+                                className="w-14 text-sm border-none focus:ring-0 p-0"
+                                placeholder="1"
                                 required
                               />
-                              {question.correctAnswer === oIndex && (
-                                <CheckCircleIcon className="h-5 w-5 text-green-500" />
-                              )}
+                              <span className="text-[10px] font-bold text-gray-400 uppercase">pts</span>
                             </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700">
-                          Students will type their own answer. You will grade their submissions manually from the Submissions page.
-                        </div>
-                      )}
 
-                      <input
-                        type="text"
-                        value={question.explanation || ''}
-                        onChange={(e) => updateQuestion(qIndex, 'explanation', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                        placeholder="Explanation (optional)"
-                      />
-                    </div>
-                  ))}
+                            {/* Time Section */}
+                            <div className="flex items-center gap-1.5 bg-white px-2 py-1 border border-gray-300 rounded-lg">
+                              <ClockIcon className="h-4 w-4 text-gray-400" />
+                              <input
+                                type="number"
+                                min="30"
+                                max="2700"
+                                step="5"
+                                value={question.timeLimit}
+                                onChange={(e) => updateQuestion(qIndex, 'timeLimit', parseInt(e.target.value, 10) || 60)}
+                                aria-label={`Question ${qIndex + 1} time limit in seconds`}
+                                className="w-16 text-sm border-none focus:ring-0 p-0"
+                                placeholder="60"
+                              />
+                              <span className="text-[10px] font-bold text-gray-400 uppercase">sec</span>
+                            </div>
+
+                            {/* Difficulty Section */}
+                            <select
+                              value={question.difficulty}
+                              onChange={(e) => updateQuestion(qIndex, 'difficulty', e.target.value)}
+                              aria-label={`Question ${qIndex + 1} difficulty`}
+                              className="text-sm px-2 py-1 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+                            >
+                              <option value="Easy">Easy</option>
+                              <option value="Medium">Medium</option>
+                              <option value="Hard">Hard</option>
+                            </select>
+
+                            {(formData.questions.length > 1 || selectedBankIds.length > 0) && (
+                              <button
+                                type="button"
+                                onClick={() => removeQuestion(qIndex)}
+                                aria-label={`Remove question ${qIndex + 1}`}
+                                className="text-red-500 hover:text-red-700"
+                              >
+                                <TrashIcon className="h-5 w-5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <textarea
+                          value={question.text}
+                          onChange={(e) => updateQuestion(qIndex, 'text', e.target.value)}
+                          rows={2}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 mb-3"
+                          placeholder={isMcq ? 'Enter MCQ question text' : 'Enter short question text'}
+                          required
+                        />
+
+                        {isMcq ? (
+                          <div className="space-y-2 mb-3">
+                            {question.options.map((option, oIndex) => (
+                              <div key={oIndex} className="flex items-center gap-2">
+                                <input
+                                  type="radio"
+                                  name={`correct-${qIndex}`}
+                                  checked={question.correctAnswer === oIndex}
+                                  onChange={() => updateQuestion(qIndex, 'correctAnswer', oIndex)}
+                                  className="h-4 w-4 text-primary-600 focus:ring-primary-500"
+                                />
+                                <input
+                                  type="text"
+                                  value={option}
+                                  onChange={(e) => updateOption(qIndex, oIndex, e.target.value)}
+                                  className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                                  placeholder={`Option ${oIndex + 1}`}
+                                  required
+                                />
+                                {question.correctAnswer === oIndex && (
+                                  <CheckCircleIcon className="h-5 w-5 text-green-500" />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700">
+                            Students will type their own answer. You can review and grade their submissions from the Submissions page.
+                          </div>
+                        )}
+
+                        <input
+                          type="text"
+                          value={question.explanation || ''}
+                          onChange={(e) => updateQuestion(qIndex, 'explanation', e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                          placeholder="Explanation (optional)"
+                        />
+
+                        {qIndex < formData.questions.length - 1 && (
+                          <div className="mt-3 flex justify-end border-t border-gray-200 pt-3">
+                            <button
+                              type="button"
+                              onClick={() => insertQuestionAfter(qIndex)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-primary-200 bg-white px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-50 transition-colors"
+                            >
+                              <PlusIcon className="h-3.5 w-3.5" />
+                              Insert Question Below
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={addQuestion}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-primary-50/40 px-4 py-3 text-sm font-medium text-primary-700 hover:bg-primary-50 hover:border-primary-400 transition-colors"
+                  >
+                    <PlusIcon className="h-4 w-4" />
+                    Add Question
+                  </button>
                 </div>
               </div>
 
@@ -948,7 +992,7 @@ const TeacherQuizzes = () => {
                   disabled={saving}
                   className="px-4 py-2 bg-primary-700 text-white rounded-lg font-medium hover:bg-primary-800 disabled:cursor-wait disabled:opacity-60"
                 >
-                  {saving ? 'Saving…' : editingQuiz ? 'Update Exam' : formMode === 'quiz' ? 'Create Exam' : 'Create Question'}
+                  {saving ? 'Saving…' : editingQuiz ? 'Update Exam' : 'Create Exam'}
                 </button>
               </div>
               </fieldset>

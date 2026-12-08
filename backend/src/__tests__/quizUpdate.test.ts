@@ -94,5 +94,25 @@ test('short-answer question types and saved expected answers survive an edit', a
   const questions = [{ text: 'Explain this', options: [], correctAnswer: -1, questionType: 'shortAnswer' as const,
     answerText: 'Expected answer', difficulty: 'Medium', timeLimit: 60 }];
   await quizService.updateQuiz('exam', 'teacher', { ...payload, questions });
+  expect(stored.questions).toEqual([{ ...questions[0], points: 1 }]);
+});
+
+test('mixed MCQ and short-answer questions with per-question points save and compute totalMarks', async () => {
+  const { stored } = setup();
+  const questions = [
+    { text: 'Pick one', options: ['A', 'B'], correctAnswer: 0, questionType: 'multipleChoice' as const, difficulty: 'Easy', timeLimit: 60, points: 5 },
+    { text: 'Describe why', options: [], correctAnswer: -1, questionType: 'shortAnswer' as const, difficulty: 'Hard', timeLimit: 120, points: 10 },
+  ];
+  const result = await quizService.updateQuiz('exam', 'teacher', { ...payload, questions });
   expect(stored.questions).toEqual(questions);
+  expect(result.totalMarks).toBe(15);
+});
+
+test.each([0, -2, 1001, 2.5])('rejects invalid per-question points (%s)', async invalidPoints => {
+  const { write } = setup();
+  await expect(quizService.updateQuiz('exam', 'teacher', {
+    ...payload,
+    questions: [{ ...payload.questions[0], points: invalidPoints as any }],
+  })).rejects.toMatchObject({ statusCode: 400 });
+  expect(write).not.toHaveBeenCalled();
 });

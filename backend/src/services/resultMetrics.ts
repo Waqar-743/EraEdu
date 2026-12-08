@@ -7,6 +7,23 @@ interface ResultAttempt {
   teacher_quiz_snapshot?: unknown;
 }
 
+function expectedSnapshotMaxScore(questions: unknown[]): number | null {
+  let total = 0;
+  for (const question of questions) {
+    if (!question || typeof question !== 'object') return null;
+    const rawPoints = (question as { points?: unknown }).points;
+    if (rawPoints === undefined || rawPoints === null) {
+      total += 1;
+      continue;
+    }
+    if (typeof rawPoints !== 'number' || !Number.isInteger(rawPoints) || rawPoints < 1 || rawPoints > 1000) {
+      return null;
+    }
+    total += rawPoints;
+  }
+  return total;
+}
+
 function hasAutomaticTeacherScore(attempt: ResultAttempt): boolean {
   const snapshot = attempt.teacher_quiz_snapshot;
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return false;
@@ -14,7 +31,9 @@ function hasAutomaticTeacherScore(attempt: ResultAttempt): boolean {
   // Use the immutable attempt snapshot, never the current exam: its questions
   // may have been edited after completion. An empty/missing/legacy snapshot
   // cannot establish that every question was automatically marked.
-  return Array.isArray(questions) && questions.length > 0 && attempt.max_score === questions.length
+  if (!Array.isArray(questions) || questions.length === 0) return false;
+  const expectedMaxScore = expectedSnapshotMaxScore(questions);
+  return expectedMaxScore !== null && attempt.max_score === expectedMaxScore
     && questions.every(question => question && typeof question === 'object'
       && (question.questionType === undefined || question.questionType === 'multipleChoice')
       && Array.isArray(question.options) && question.options.length >= 2

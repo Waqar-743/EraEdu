@@ -101,24 +101,38 @@ test('assigned course, enrollment, unpublished code exam, immutable attempt and 
     // Course publication controls the catalog, not a private code exam for
     // students who are already enrolled. Exercise the complete migrated schema.
     await db.query('UPDATE courses SET is_published=false WHERE id=$1', [course.id]);
-    const questions = [{ text: 'Fixture MCQ', options: ['right','wrong'], correctAnswer: 0, timeLimit: 60 }];
+    const questions = [
+      { text: 'Fixture MCQ', questionType: 'multipleChoice', options: ['right','wrong'], correctAnswer: 0, timeLimit: 60, points: 5 },
+      { text: 'Fixture Short', questionType: 'shortAnswer', options: [], correctAnswer: -1, timeLimit: 90, points: 10 },
+    ];
     await db.query(`INSERT INTO teacher_quizzes(id,teacher_id,course_id,title,questions,access_code,time_limit)
       VALUES ($1,$2,$3,'Original exam',$4,'1234',3)`, [id(20), id(2), course.id, JSON.stringify(questions)]);
     await db.query("INSERT INTO quiz_codes(quiz_id,course_id,created_by,code) VALUES ($1,$2,$3,'5678')", [id(20), course.id, id(2)]);
     const attempt = (await db.query('SELECT start_teacher_attempt($1,$2) AS result', [id(4), id(20)])).rows[0].result;
+    assert.equal(attempt.max_score, 15);
+    assert.equal(attempt.total_questions, 2);
     assert.equal((await db.query('SELECT is_published FROM courses WHERE id=$1', [course.id])).rows[0].is_published, false);
     await db.query("UPDATE teacher_quizzes SET title='Edited exam',questions=$1 WHERE id=$2", [JSON.stringify([{ ...questions[0], correctAnswer: 1 }]), id(20)]);
     const questionId = `${id(20)}-q0`;
     await db.query("SELECT teacher_attempt_action($1,$2,'activate',$3)", [id(4), attempt.id, questionId]);
     await db.query("SELECT teacher_attempt_action($1,$2,'answer',NULL,$3)", [id(4), attempt.id, JSON.stringify([{ questionId, selectedAnswer: 0 }])]);
     const completed = (await db.query("SELECT teacher_attempt_action($1,$2,'submit') AS result", [id(4), attempt.id])).rows[0].result;
-    assert.equal(completed.score, 1);
+    assert.equal(completed.score, 5);
+    assert.equal(completed.max_score, 15);
+    assert.equal(completed.total_questions, 2);
     assert.equal(completed.teacher_quiz_snapshot.title, 'Original exam');
     await db.query('SELECT admin_reassign_course($1,$2,$3,$4)', [id(1), course.id, id(3), id(10)]);
     assert.equal((await db.query('SELECT created_by FROM quiz_codes')).rows[0].created_by, id(3));
-    assert.equal((await db.query('SELECT score FROM quiz_attempts')).rows[0].score, 1);
+    assert.equal((await db.query('SELECT score FROM quiz_attempts')).rows[0].score, 5);
+    // Migration 035 enforces valid question points (1..1000) and keeps browser roles revoked.
+    await db.query("INSERT INTO topics(id,title,course_id) VALUES ($1,'Fixture topic',$2)", [id(30), course.id]);
+    await db.query("INSERT INTO questions(id,topic_id,content,question_type,points) VALUES ($1,$2,'Weighted bank question','shortAnswer',8)", [id(31), id(30)]);
+    assert.equal((await db.query('SELECT points FROM questions WHERE id=$1', [id(31)])).rows[0].points, 8);
+    await assert.rejects(db.query("INSERT INTO questions(id,topic_id,content,points) VALUES ($1,$2,'Invalid points',0)", [id(32), id(30)]), /questions_points_check/);
     await assert.rejects(db.query('DELETE FROM courses WHERE id=$1', [course.id]), /foreign key/);
     await db.exec('RESET ROLE');
+    assert.equal((await db.query("SELECT has_column_privilege('anon','public.questions','points','SELECT') AS access")).rows[0].access, false);
+    assert.equal((await db.query("SELECT has_column_privilege('authenticated','public.questions','points','SELECT') AS access")).rows[0].access, false);
   } finally { await db.close(); }
 });
 

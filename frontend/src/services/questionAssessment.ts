@@ -1,3 +1,17 @@
+export type AssessmentQuestionType = 'multipleChoice' | 'shortAnswer';
+
+export interface ExamQuestionDraft {
+  text: string;
+  questionType?: AssessmentQuestionType;
+  options?: string[];
+  correctAnswer?: number;
+  difficulty: string;
+  explanation?: string;
+  timeLimit: number;
+  points?: number;
+  answerText?: string;
+}
+
 interface QuestionAssessmentDraft {
   questionTitle: string;
   description: string;
@@ -5,20 +19,158 @@ interface QuestionAssessmentDraft {
   questionScheduledStart: string;
   cameraMonitoring: boolean;
   violationLimit: number;
-  questions: {
-    text: string;
-    difficulty: string;
-    explanation?: string;
-    timeLimit: number;
-  }[];
+  questions: ExamQuestionDraft[];
 }
 
-interface AssessmentBankQuestion {
+export interface ExamAssessmentDraft {
+  title: string;
+  description: string;
+  courseId: string;
+  scheduledStart: string | null;
+  cameraMonitoring: boolean;
+  violationLimit: number;
+  questions: ExamQuestionDraft[];
+}
+
+export interface AssessmentBankQuestion {
   _id: string;
   courseId: string | null;
   topicId: string | null;
   questionType: string;
   timeLimit?: number;
+  points?: number;
+}
+
+export const MIN_QUESTION_POINTS = 1;
+export const MAX_QUESTION_POINTS = 1000;
+
+export function normalizeQuestionPoints(value: unknown, fallback = 1): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number(value);
+  if (!Number.isInteger(parsed) || parsed < MIN_QUESTION_POINTS || parsed > MAX_QUESTION_POINTS) {
+    throw new Error(`Points must be a whole number between ${MIN_QUESTION_POINTS} and ${MAX_QUESTION_POINTS}`);
+  }
+  return parsed;
+}
+
+export function calculateTotalPoints(
+  questions: Array<{ points?: unknown }>,
+  selectedBankQuestions: Array<{ points?: unknown }> = [],
+): number {
+  const safePoints = (value: unknown) => {
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed >= MIN_QUESTION_POINTS && parsed <= MAX_QUESTION_POINTS ? parsed : 1;
+  };
+  return [...questions, ...selectedBankQuestions].reduce((sum, item) => sum + safePoints(item?.points), 0);
+}
+
+function validateAndSelectBankQuestions(
+  courseId: string,
+  selectedBankIds: string[],
+  bankQuestions: AssessmentBankQuestion[],
+): AssessmentBankQuestion[] {
+  if (new Set(selectedBankIds).size !== selectedBankIds.length) {
+    throw new Error('Select each bank question only once');
+  }
+  const byId = new Map(bankQuestions.map((question) => [question._id, question]));
+  return selectedBankIds.map((id) => {
+    const question = byId.get(id);
+    if (!question || question.courseId !== courseId || !question.topicId) {
+      throw new Error('Selected bank questions are unavailable for this course. Refresh the bank and select them again.');
+    }
+    if (!['multipleChoice', 'shortAnswer'].includes(question.questionType)) {
+      throw new Error('Only multiple-choice and short-answer bank questions can be added.');
+    }
+    return question;
+  });
+}
+
+function normalizeManualQuestion(
+  question: ExamQuestionDraft,
+  index: number,
+  defaultType: AssessmentQuestionType,
+) {
+  if (!question.text.trim()) {
+    throw new Error('All questions must have text');
+  }
+  const questionType: AssessmentQuestionType = question.questionType === 'shortAnswer'
+    ? 'shortAnswer'
+    : question.questionType === 'multipleChoice'
+      ? 'multipleChoice'
+      : defaultType;
+  let points: number;
+  try {
+    points = normalizeQuestionPoints(question.points, 1);
+  } catch {
+    throw new Error(`Question ${index + 1}: points must be a whole number between ${MIN_QUESTION_POINTS} and ${MAX_QUESTION_POINTS}`);
+  }
+
+  const timeLimit = Number.isFinite(question.timeLimit) && question.timeLimit > 0 ? question.timeLimit : 60;
+
+  if (questionType === 'shortAnswer') {
+    return {
+      text: question.text,
+      options: [] as string[],
+      correctAnswer: -1,
+      questionType: 'shortAnswer' as const,
+      difficulty: question.difficulty || 'Medium',
+      ...(question.explanation !== undefined ? { explanation: question.explanation } : {}),
+      timeLimit,
+      points,
+      ...(question.answerText ? { answerText: question.answerText } : {}),
+    };
+  }
+
+  const options = Array.isArray(question.options) ? question.options : [];
+  if (options.length < 2 || options.some((option) => !String(option).trim())) {
+    throw new Error(`Question ${index + 1}: all options must be filled`);
+  }
+  const correctAnswer = typeof question.correctAnswer === 'number' ? question.correctAnswer : 0;
+  if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= options.length) {
+    throw new Error(`Question ${index + 1}: select a valid correct answer`);
+  }
+
+  return {
+    text: question.text,
+    options,
+    correctAnswer,
+    questionType: 'multipleChoice' as const,
+    difficulty: question.difficulty || 'Medium',
+    ...(question.explanation !== undefined ? { explanation: question.explanation } : {}),
+    timeLimit,
+    points,
+  };
+}
+
+export function buildExamPayload(
+  draft: ExamAssessmentDraft,
+  selectedBankIds: string[],
+  bankQuestions: AssessmentBankQuestion[],
+  isEditing = false,
+) {
+  if (!draft.courseId) throw new Error('Please select a course');
+  if (!draft.title.trim()) throw new Error('Exam title is required');
+  const activeBankIds = isEditing ? [] : selectedBankIds;
+  if (!draft.questions.length && !activeBankIds.length) {
+    throw new Error('Add a question or select one from the bank');
+  }
+
+  const selectedQuestions = validateAndSelectBankQuestions(draft.courseId, activeBankIds, bankQuestions);
+  const questions = draft.questions.map((question, index) => normalizeManualQuestion(question, index, 'multipleChoice'));
+  const totalSeconds = [...questions, ...selectedQuestions]
+    .reduce((sum, question) => sum + (question.timeLimit || 60), 0);
+
+  return {
+    title: draft.title.trim(),
+    description: draft.description || '',
+    courseId: draft.courseId,
+    scheduledStart: draft.scheduledStart,
+    timeLimit: Math.max(1, Math.ceil(totalSeconds / 60)),
+    cameraMonitoring: draft.cameraMonitoring,
+    violationLimit: draft.violationLimit,
+    ...(isEditing ? {} : { bankQuestionIds: [...activeBankIds] }),
+    questions,
+  };
 }
 
 export function buildQuestionAssessmentPayload(
@@ -31,25 +183,10 @@ export function buildQuestionAssessmentPayload(
   if (!draft.questions.length && !selectedBankIds.length) {
     throw new Error('Add a question or select one from the bank');
   }
-  if (draft.questions.some((question) => !question.text.trim())) {
-    throw new Error('All questions must have text');
-  }
-  if (new Set(selectedBankIds).size !== selectedBankIds.length) {
-    throw new Error('Select each bank question only once');
-  }
 
-  const byId = new Map(bankQuestions.map((question) => [question._id, question]));
-  const selectedQuestions = selectedBankIds.map((id) => {
-    const question = byId.get(id);
-    if (!question || question.courseId !== draft.courseId || !question.topicId) {
-      throw new Error('Selected bank questions are unavailable for this course. Refresh the bank and select them again.');
-    }
-    if (!['multipleChoice', 'shortAnswer'].includes(question.questionType)) {
-      throw new Error('Only multiple-choice and short-answer bank questions can be added.');
-    }
-    return question;
-  });
-  const totalSeconds = [...draft.questions, ...selectedQuestions]
+  const selectedQuestions = validateAndSelectBankQuestions(draft.courseId, selectedBankIds, bankQuestions);
+  const questions = draft.questions.map((question, index) => normalizeManualQuestion(question, index, 'shortAnswer'));
+  const totalSeconds = [...questions, ...selectedQuestions]
     .reduce((sum, question) => sum + (question.timeLimit || 60), 0);
 
   return {
@@ -64,14 +201,6 @@ export function buildQuestionAssessmentPayload(
     violationLimit: draft.violationLimit,
     // The server loads and snapshots bank questions, including their answer keys.
     bankQuestionIds: [...selectedBankIds],
-    questions: draft.questions.map((question) => ({
-      text: question.text,
-      options: [],
-      correctAnswer: -1,
-      questionType: 'shortAnswer',
-      difficulty: question.difficulty,
-      explanation: question.explanation,
-      timeLimit: question.timeLimit || 60,
-    })),
+    questions,
   };
 }

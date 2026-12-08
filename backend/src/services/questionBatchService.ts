@@ -8,6 +8,7 @@ const questionInput = z.object({
   questionText: z.string().trim().min(1).max(10000),
   questionType: z.enum(['multipleChoice', 'shortAnswer']),
   difficulty: z.enum(['Easy', 'Medium', 'Hard']),
+  points: z.number().int().min(1).max(1000).default(1),
   options: z.array(z.string().trim().min(1).max(2000)).max(10).default([]),
   correctAnswer: z.number().int().optional(),
   correctAnswers: z.array(z.string().trim().min(1).max(2000)).max(50).default([]),
@@ -49,6 +50,7 @@ export async function createQuestionBatch(input: unknown, userId: string, role: 
     correct_answers: question.questionType === 'shortAnswer' ? question.correctAnswers : [],
     explanation: question.explanation,
     difficulty: question.difficulty,
+    points: question.points,
     created_by: userId,
   }));
   // One INSERT is atomic: a bad row cannot leave a half-saved batch. Stable

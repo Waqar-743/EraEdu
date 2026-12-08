@@ -80,7 +80,16 @@ test('only completed, valid immutable all-MCQ snapshots contribute automatic per
     { teacher_quiz_snapshot: { questions: [{ ...question, questionType: 'unknown' }] } },
     { teacher_quiz_snapshot: { questions: [question, { questionType: 'shortAnswer', options: [] }] }, max_score: 2 },
     { teacher_quiz_snapshot: { questions: [{ ...question, correctAnswer: -1 }] } },
+    { teacher_quiz_snapshot: { questions: [{ ...question, points: 0 }] } },
   ]) expect(finalResultPercentage({ ...completed, ...invalid })).toBeNull();
+
+  const weighted = attempt('weighted', null, {
+    score: 3,
+    max_score: 5,
+    teacher_quiz_snapshot: { questions: [{ ...question, points: 2 }, { ...question, points: 3 }] },
+  });
+  expect(finalResultPercentage(weighted)).toBe(60);
+  expect(finalResultPercentage({ ...weighted, max_score: 2 })).toBeNull();
 });
 
 test('overview, analytics, course performance and learner metrics agree and reflect subsequent grade edits', async () => {
