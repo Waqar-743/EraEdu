@@ -4,7 +4,11 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../../store/authStore';
 import { StatCard } from '../../../components/shared';
 import api from '../../../services/api';
-import { downloadCourseMarks, type MarksExportFormat } from '../../../services/courseMarksExport';
+import {
+  downloadCourseMarks,
+  downloadQuizMarks,
+  type MarksExportFormat,
+} from '../../../services/marksExport';
 import toast from 'react-hot-toast';
 import {
   BarChart,
@@ -46,6 +50,13 @@ interface TeacherActivity {
   href: string;
 }
 
+interface ExportQuizOption {
+  _id: string;
+  title: string;
+  courseTitle?: string;
+  accessCode?: string;
+}
+
 const Stroke = ({ d, size = 18 }: { d: string; size?: number }) => (
   <svg
     viewBox="0 0 24 24"
@@ -73,41 +84,68 @@ const TeacherOverview = () => {
   const [activityError, setActivityError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<'quiz' | 'course'>('quiz');
+  const [exportQuizzes, setExportQuizzes] = useState<ExportQuizOption[]>([]);
   const [exportCourses, setExportCourses] = useState<Array<{ _id: string; title: string }>>([]);
-  const [exportCoursesLoading, setExportCoursesLoading] = useState(false);
+  const [exportOptionsLoading, setExportOptionsLoading] = useState(false);
+  const [selectedExportQuizId, setSelectedExportQuizId] = useState('');
   const [selectedExportCourseId, setSelectedExportCourseId] = useState('');
   const [exportFormat, setExportFormat] = useState<MarksExportFormat>('xlsx');
 
   const openExportModal = useCallback(async () => {
     setExportModalOpen(true);
-    setExportCoursesLoading(true);
+    setExportOptionsLoading(true);
     try {
-      const response = await api.get('/courses/teacher/my-courses');
-      const list = (response.data?.data || []).map((course: any) => ({
+      const [quizzesRes, coursesRes] = await Promise.all([
+        api.get('/quizzes/teacher/my-quizzes'),
+        api.get('/courses/teacher/my-courses'),
+      ]);
+      const quizzes: ExportQuizOption[] = Array.isArray(quizzesRes.data?.data) ? quizzesRes.data.data : [];
+      const courses = (coursesRes.data?.data || []).map((course: any) => ({
         _id: course._id || course.id,
         title: course.title,
       }));
-      setExportCourses(list);
+      setExportQuizzes(quizzes);
+      setExportCourses(courses);
+      setSelectedExportQuizId((current) =>
+        quizzes.some((q) => q._id === current) ? current : (quizzes[0]?._id || '')
+      );
       setSelectedExportCourseId((current) =>
-        list.some((c: { _id: string }) => c._id === current) ? current : (list[0]?._id || '')
+        courses.some((c: { _id: string }) => c._id === current) ? current : (courses[0]?._id || '')
       );
     } catch {
-      toast.error('Could not load your courses for export.');
+      toast.error('Could not load your quizzes and courses for export.');
+      setExportQuizzes([]);
       setExportCourses([]);
     } finally {
-      setExportCoursesLoading(false);
+      setExportOptionsLoading(false);
     }
   }, []);
 
   const handleExportMarks = useCallback(async () => {
-    const selectedCourse = exportCourses.find((course) => course._id === selectedExportCourseId);
-    if (!selectedCourse) {
-      toast.error('Please select a course to export.');
-      return;
-    }
-
     setExporting(true);
     try {
+      if (exportScope === 'quiz') {
+        const selectedQuiz = exportQuizzes.find((quiz) => quiz._id === selectedExportQuizId);
+        if (!selectedQuiz) {
+          toast.error('Please select a quiz to export.');
+          return;
+        }
+        const result = await downloadQuizMarks(selectedQuiz._id, selectedQuiz.title, exportFormat);
+        if (result.rowCount === 0) {
+          toast(`No completed exam submissions found for "${selectedQuiz.title}" yet.`);
+          return;
+        }
+        toast.success(`Downloaded "${selectedQuiz.title}" marks (${exportFormat.toUpperCase()})!`);
+        setExportModalOpen(false);
+        return;
+      }
+
+      const selectedCourse = exportCourses.find((course) => course._id === selectedExportCourseId);
+      if (!selectedCourse) {
+        toast.error('Please select a course to export.');
+        return;
+      }
       const result = await downloadCourseMarks(selectedCourse._id, selectedCourse.title, exportFormat);
       if (result.rowCount === 0) {
         toast(`No completed exam submissions found for "${selectedCourse.title}" yet.`);
@@ -120,7 +158,7 @@ const TeacherOverview = () => {
     } finally {
       setExporting(false);
     }
-  }, [exportCourses, exportFormat, selectedExportCourseId]);
+  }, [exportScope, exportQuizzes, exportCourses, exportFormat, selectedExportQuizId, selectedExportCourseId]);
 
   const difficultyDistribution = [
     { name: 'Beginner', value: 35, color: 'var(--color-chart-primary-600)' },
@@ -534,38 +572,94 @@ const TeacherOverview = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="export-marks-title" className="w-full max-w-md rounded-2xl border border-ink-200 bg-white p-6 shadow-xl">
             <h3 id="export-marks-title" className="font-display text-lg font-semibold text-ink-900">
-              Export Course Marks
+              Export Student Marks
             </h3>
             <p className="mt-1 text-sm text-ink-500">
-              Select a single course to download its student marks. Each export contains only the chosen course.
+              Download an Excel (.xlsx) or CSV mark sheet for a specific quiz or an entire course.
             </p>
 
             <div className="mt-5 space-y-4">
               <div>
-                <label htmlFor="export-course-select" className="block text-sm font-medium text-ink-700 mb-1">
-                  Course
-                </label>
-                {exportCoursesLoading ? (
-                  <p className="text-sm text-ink-500 py-2">Loading your courses…</p>
-                ) : exportCourses.length === 0 ? (
-                  <p className="rounded-lg border border-ink-200 bg-ink-50 p-3 text-sm text-ink-600">
-                    You do not have any courses yet.
-                  </p>
-                ) : (
-                  <select
-                    id="export-course-select"
-                    value={selectedExportCourseId}
-                    onChange={(e) => setSelectedExportCourseId(e.target.value)}
-                    className="w-full rounded-lg border border-ink-300 px-3 py-2 text-sm text-ink-900 focus:border-primary-500 focus:ring-2 focus:ring-primary-500"
+                <span className="block text-sm font-medium text-ink-700 mb-2">Export By</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExportScope('quiz')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      exportScope === 'quiz'
+                        ? 'border-primary-600 bg-primary-50 text-primary-700'
+                        : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
+                    }`}
                   >
-                    {exportCourses.map((course) => (
-                      <option key={course._id} value={course._id}>
-                        {course.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                    Specific Quiz
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExportScope('course')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      exportScope === 'course'
+                        ? 'border-primary-600 bg-primary-50 text-primary-700'
+                        : 'border-ink-200 bg-white text-ink-700 hover:bg-ink-50'
+                    }`}
+                  >
+                    Whole Course
+                  </button>
+                </div>
               </div>
+
+              {exportScope === 'quiz' ? (
+                <div>
+                  <label htmlFor="export-quiz-select" className="block text-sm font-medium text-ink-700 mb-1">
+                    Quiz / Exam
+                  </label>
+                  {exportOptionsLoading ? (
+                    <p className="text-sm text-ink-500 py-2">Loading your quizzes…</p>
+                  ) : exportQuizzes.length === 0 ? (
+                    <p className="rounded-lg border border-ink-200 bg-ink-50 p-3 text-sm text-ink-600">
+                      You do not have any quizzes yet.
+                    </p>
+                  ) : (
+                    <select
+                      id="export-quiz-select"
+                      value={selectedExportQuizId}
+                      onChange={(e) => setSelectedExportQuizId(e.target.value)}
+                      className="w-full rounded-lg border border-ink-300 px-3 py-2 text-sm text-ink-900 focus:border-primary-500 focus:ring-2 focus:ring-primary-500"
+                    >
+                      {exportQuizzes.map((quiz) => (
+                        <option key={quiz._id} value={quiz._id}>
+                          {quiz.title}{quiz.courseTitle ? ` (${quiz.courseTitle})` : ''}{quiz.accessCode ? ` · #${quiz.accessCode}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="export-course-select" className="block text-sm font-medium text-ink-700 mb-1">
+                    Course
+                  </label>
+                  {exportOptionsLoading ? (
+                    <p className="text-sm text-ink-500 py-2">Loading your courses…</p>
+                  ) : exportCourses.length === 0 ? (
+                    <p className="rounded-lg border border-ink-200 bg-ink-50 p-3 text-sm text-ink-600">
+                      You do not have any courses yet.
+                    </p>
+                  ) : (
+                    <select
+                      id="export-course-select"
+                      value={selectedExportCourseId}
+                      onChange={(e) => setSelectedExportCourseId(e.target.value)}
+                      className="w-full rounded-lg border border-ink-300 px-3 py-2 text-sm text-ink-900 focus:border-primary-500 focus:ring-2 focus:ring-primary-500"
+                    >
+                      {exportCourses.map((course) => (
+                        <option key={course._id} value={course._id}>
+                          {course.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
 
               <div>
                 <span className="block text-sm font-medium text-ink-700 mb-2">File Format</span>
@@ -607,11 +701,15 @@ const TeacherOverview = () => {
               </button>
               <button
                 type="button"
-                disabled={exporting || exportCoursesLoading || !selectedExportCourseId}
+                disabled={
+                  exporting
+                  || exportOptionsLoading
+                  || (exportScope === 'quiz' ? !selectedExportQuizId : !selectedExportCourseId)
+                }
                 onClick={() => void handleExportMarks()}
                 className="rounded-lg bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-800 disabled:opacity-50"
               >
-                {exporting ? 'Exporting…' : `Download ${exportFormat.toUpperCase()}`}
+                {exporting ? 'Exporting…' : `Download ${exportFormat === 'xlsx' ? 'Excel (.xlsx)' : 'CSV (.csv)'}`}
               </button>
             </div>
           </div>

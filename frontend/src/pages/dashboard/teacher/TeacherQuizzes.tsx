@@ -7,6 +7,7 @@ import {
   calculateTotalPoints,
   type AssessmentQuestionType,
 } from '../../../services/questionAssessment';
+import { downloadQuizMarks } from '../../../services/marksExport';
 import toast from 'react-hot-toast';
 import {
   PlusIcon,
@@ -16,6 +17,7 @@ import {
   ClipboardDocumentIcon,
   CheckCircleIcon,
   ClockIcon,
+  ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline';
 
 interface Quiz {
@@ -136,6 +138,23 @@ const TeacherQuizzes = () => {
   const [creatingCourse, setCreatingCourse] = useState(false);
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [creatingCourseLoading, setCreatingCourseLoading] = useState(false);
+  const [downloadingQuizId, setDownloadingQuizId] = useState<string | null>(null);
+
+  const handleDownloadQuizExcel = async (quiz: Quiz) => {
+    setDownloadingQuizId(quiz._id);
+    try {
+      const result = await downloadQuizMarks(quiz._id, quiz.title, 'xlsx');
+      if (result.rowCount === 0) {
+        toast(`No completed student submissions found for "${quiz.title}" yet.`);
+        return;
+      }
+      toast.success(`Downloaded "${quiz.title}" marks (Excel)!`);
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to download quiz marks.');
+    } finally {
+      setDownloadingQuizId(null);
+    }
+  };
 
   const createEmptyQuestion = (questionType: AssessmentQuestionType = 'multipleChoice'): QuestionItem => ({
     text: '',
@@ -526,24 +545,38 @@ const TeacherQuizzes = () => {
     {
       key: '_id' as keyof Quiz,
       header: 'Actions',
-      render: (quiz: Quiz) => (
-        <div className="flex items-center gap-2">
-          <button
-            onClick={(event) => { event.stopPropagation(); requestQuizOpen(quiz); }}
-            className="p-1.5 text-ink-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
-            title="Edit"
-          >
-            <PencilIcon className="h-5 w-5" />
-          </button>
-          <button
-            onClick={(event) => { event.stopPropagation(); handleDelete(quiz); }}
-            className="p-1.5 text-ink-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-            title="Delete"
-          >
-            <TrashIcon className="h-5 w-5" />
-          </button>
-        </div>
-      ),
+      render: (quiz: Quiz) => {
+        const isDownloading = downloadingQuizId === quiz._id;
+        return (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={(event) => { event.stopPropagation(); void handleDownloadQuizExcel(quiz); }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary-700 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors disabled:opacity-50"
+              title="Download quiz marks as Excel (.xlsx)"
+              aria-label={`Download Excel marks for ${quiz.title}`}
+            >
+              <ArrowDownTrayIcon className="h-4 w-4" />
+              {isDownloading ? 'Exporting…' : 'Excel'}
+            </button>
+            <button
+              onClick={(event) => { event.stopPropagation(); requestQuizOpen(quiz); }}
+              className="p-1.5 text-ink-500 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+              title="Edit"
+            >
+              <PencilIcon className="h-5 w-5" />
+            </button>
+            <button
+              onClick={(event) => { event.stopPropagation(); handleDelete(quiz); }}
+              className="p-1.5 text-ink-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+              title="Delete"
+            >
+              <TrashIcon className="h-5 w-5" />
+            </button>
+          </div>
+        );
+      },
     },
   ];
 

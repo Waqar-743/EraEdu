@@ -2,6 +2,12 @@ import zlib from 'zlib';
 
 export type XlsxCellValue = string | number | boolean | null | undefined;
 
+export interface XlsxSheetInput {
+  name: string;
+  headers: string[];
+  rows: XlsxCellValue[][];
+}
+
 interface ZipEntry {
   name: string;
   data: Buffer;
@@ -27,6 +33,11 @@ function crc32(buffer: Buffer): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+// Valid DOS timestamp (2026-01-01 00:00:00) so strict ZIP/Excel readers never
+// flag a zeroed month/day date field.
+const DOS_MOD_TIME = 0x0000;
+const DOS_MOD_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
+
 function buildZip(entries: ZipEntry[]): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -43,8 +54,8 @@ function buildZip(entries: ZipEntry[]): Buffer {
     localHeader.writeUInt16LE(20, 4);         // Version needed to extract (2.0)
     localHeader.writeUInt16LE(0x0800, 6);     // UTF-8 filename flag
     localHeader.writeUInt16LE(8, 8);          // Compression method: deflate
-    localHeader.writeUInt16LE(0, 10);         // Mod time
-    localHeader.writeUInt16LE(0, 12);         // Mod date
+    localHeader.writeUInt16LE(DOS_MOD_TIME, 10);
+    localHeader.writeUInt16LE(DOS_MOD_DATE, 12);
     localHeader.writeUInt32LE(checksum, 14);
     localHeader.writeUInt32LE(compressed.length, 18);
     localHeader.writeUInt32LE(uncompressed.length, 22);
@@ -59,8 +70,8 @@ function buildZip(entries: ZipEntry[]): Buffer {
     centralHeader.writeUInt16LE(20, 6);         // Version needed
     centralHeader.writeUInt16LE(0x0800, 8);     // UTF-8 flag
     centralHeader.writeUInt16LE(8, 10);         // Compression method: deflate
-    centralHeader.writeUInt16LE(0, 12);         // Mod time
-    centralHeader.writeUInt16LE(0, 14);         // Mod date
+    centralHeader.writeUInt16LE(DOS_MOD_TIME, 12);
+    centralHeader.writeUInt16LE(DOS_MOD_DATE, 14);
     centralHeader.writeUInt32LE(checksum, 16);
     centralHeader.writeUInt32LE(compressed.length, 20);
     centralHeader.writeUInt32LE(uncompressed.length, 24);
@@ -112,18 +123,18 @@ function columnLetters(colIndex: number): string {
   return letters;
 }
 
-export function sanitizeSheetName(raw: string): string {
+export function sanitizeSheetName(raw: string, fallback = 'Marks'): string {
   const cleaned = raw
     .replace(/[\[\]:*?/\\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^'+|'+$/g, '');
-  if (!cleaned) return 'Course Marks';
-  return cleaned.slice(0, 31).trim() || 'Course Marks';
+  if (!cleaned) return fallback;
+  return cleaned.slice(0, 31).trim() || fallback;
 }
 
 function buildCellXml(cellRef: string, value: XlsxCellValue, isHeader: boolean): string {
-  const styleAttr = isHeader ? ' s="1"' : '';
+  const styleAttr = isHeader ? ' s="1"' : ' s="2"';
   if (value === null || value === undefined || value === '') {
     return `<c r="${cellRef}"${styleAttr}/>`;
   }
@@ -138,9 +149,11 @@ function buildCellXml(cellRef: string, value: XlsxCellValue, isHeader: boolean):
   return `<c r="${cellRef}" t="inlineStr"${styleAttr}><is><t${preserve}>${text}</t></is></c>`;
 }
 
-export function buildXlsxWorkbook(sheetTitle: string, headers: string[], rows: XlsxCellValue[][]): Buffer {
-  const sheetName = sanitizeSheetName(sheetTitle);
+function buildWorksheetXml(headers: string[], rows: XlsxCellValue[][], isFirstSheet: boolean): string {
   const allRows: XlsxCellValue[][] = [headers, ...rows];
+  const colCount = Math.max(1, headers.length);
+  const lastCol = columnLetters(colCount - 1);
+  const lastRow = Math.max(1, allRows.length);
 
   const colWidths = headers.map((header, colIdx) => {
     let maxLen = header.length;
@@ -166,11 +179,36 @@ export function buildXlsxWorkbook(sheetTitle: string, headers: string[], rows: X
     })
     .join('');
 
-  const worksheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
+  const tabSelectedAttr = isFirstSheet ? ' tabSelected="1"' : '';
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+    + `<dimension ref="A1:${lastCol}${lastRow}"/>`
+    + `<sheetViews><sheetView${tabSelectedAttr} workbookViewId="0">`
+    + `<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>`
+    + `</sheetView></sheetViews>`
     + `<cols>${colsXml}</cols>`
     + `<sheetData>${rowsXml}</sheetData>`
     + `</worksheet>`;
+}
+
+export function buildXlsxWorkbookFromSheets(sheets: XlsxSheetInput[]): Buffer {
+  const safeSheets = sheets.length > 0
+    ? sheets
+    : [{ name: 'Marks', headers: ['Message'], rows: [['No data']] }];
+
+  const usedNames = new Set<string>();
+  const resolvedSheets = safeSheets.map((sheet, idx) => {
+    const base = sanitizeSheetName(sheet.name, `Sheet ${idx + 1}`);
+    let name = base;
+    let suffix = 2;
+    while (usedNames.has(name.toLowerCase())) {
+      const tag = ` (${suffix++})`;
+      name = `${base.slice(0, 31 - tag.length).trim()}${tag}`;
+    }
+    usedNames.add(name.toLowerCase());
+    return { ...sheet, name };
+  });
 
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
@@ -181,26 +219,44 @@ export function buildXlsxWorkbook(sheetTitle: string, headers: string[], rows: X
     + `<fills count="3">`
     + `<fill><patternFill patternType="none"/></fill>`
     + `<fill><patternFill patternType="gray125"/></fill>`
-    + `<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill>`
+    + `<fill><patternFill patternType="solid"><fgColor rgb="FF047857"/><bgColor indexed="64"/></patternFill></fill>`
     + `</fills>`
-    + `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>`
+    + `<borders count="2">`
+    + `<border><left/><right/><top/><bottom/><diagonal/></border>`
+    + `<border>`
+    + `<left style="thin"><color rgb="FFDCE0E5"/></left>`
+    + `<right style="thin"><color rgb="FFDCE0E5"/></right>`
+    + `<top style="thin"><color rgb="FFDCE0E5"/></top>`
+    + `<bottom style="thin"><color rgb="FFDCE0E5"/></bottom>`
+    + `<diagonal/>`
+    + `</border>`
+    + `</borders>`
     + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
-    + `<cellXfs count="2">`
+    + `<cellXfs count="3">`
     + `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`
-    + `<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>`
+    + `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>`
+    + `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>`
     + `</cellXfs>`
     + `</styleSheet>`;
+
+  const sheetsTagXml = resolvedSheets
+    .map((sheet, idx) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>`)
+    .join('');
 
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" `
     + `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
-    + `<sheets><sheet name="${escapeXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets>`
+    + `<sheets>${sheetsTagXml}</sheets>`
     + `</workbook>`;
 
+  const sheetRels = resolvedSheets
+    .map((_, idx) => `<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${idx + 1}.xml"/>`)
+    .join('');
+  const stylesRelId = `rId${resolvedSheets.length + 1}`;
   const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
-    + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>`
-    + `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
+    + `${sheetRels}`
+    + `<Relationship Id="${stylesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
     + `</Relationships>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
@@ -208,21 +264,34 @@ export function buildXlsxWorkbook(sheetTitle: string, headers: string[], rows: X
     + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>`
     + `</Relationships>`;
 
+  const sheetContentTypes = resolvedSheets
+    .map((_, idx) => `<Override PartName="/xl/worksheets/sheet${idx + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+    .join('');
+
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
     + `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
     + `<Default Extension="xml" ContentType="application/xml"/>`
     + `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`
-    + `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+    + `${sheetContentTypes}`
     + `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
     + `</Types>`;
 
-  return buildZip([
+  const entries: ZipEntry[] = [
     { name: '[Content_Types].xml', data: Buffer.from(contentTypesXml, 'utf8') },
     { name: '_rels/.rels', data: Buffer.from(rootRelsXml, 'utf8') },
     { name: 'xl/workbook.xml', data: Buffer.from(workbookXml, 'utf8') },
     { name: 'xl/_rels/workbook.xml.rels', data: Buffer.from(workbookRelsXml, 'utf8') },
     { name: 'xl/styles.xml', data: Buffer.from(stylesXml, 'utf8') },
-    { name: 'xl/worksheets/sheet1.xml', data: Buffer.from(worksheetXml, 'utf8') },
-  ]);
+    ...resolvedSheets.map((sheet, idx) => ({
+      name: `xl/worksheets/sheet${idx + 1}.xml`,
+      data: Buffer.from(buildWorksheetXml(sheet.headers, sheet.rows, idx === 0), 'utf8'),
+    })),
+  ];
+
+  return buildZip(entries);
+}
+
+export function buildXlsxWorkbook(sheetTitle: string, headers: string[], rows: XlsxCellValue[][]): Buffer {
+  return buildXlsxWorkbookFromSheets([{ name: sheetTitle, headers, rows }]);
 }

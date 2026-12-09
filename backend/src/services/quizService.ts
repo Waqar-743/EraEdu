@@ -163,11 +163,79 @@ type SubmittedAttemptAnswer = { questionId: string; selectedAnswer: number | str
 export interface SavedAttemptAnswer {
   questionId: string;
   // Multiple-choice answers are always saved as the canonical option index.
-  // Short answers remain text for teacher review.
+  // Short answers remain text for teacher review and are never auto-graded.
   selectedAnswer: number | string | null;
-  isCorrect: boolean;
+  isCorrect: boolean | null;
   questionType?: 'multipleChoice' | 'shortAnswer';
+  awardedPoints?: number | null;
+  manuallyGraded?: boolean;
   answerVersion: 2;
+}
+
+export function isShortAnswerQuizQuestion(question: Partial<QuizQuestion> | null | undefined): boolean {
+  if (!question) return false;
+  return question.questionType === 'shortAnswer' || !Array.isArray(question.options) || question.options.length === 0;
+}
+
+export interface AttemptScoringSummary {
+  mcqCount: number;
+  mcqScore: number;
+  mcqMaxScore: number;
+  shortAnswerCount: number;
+  shortAnswerMaxScore: number;
+  shortAnswerGradedCount: number;
+  shortAnswerScore: number | null;
+  hasShortAnswers: boolean;
+  totalMaxScore: number;
+}
+
+export function summarizeAttemptScoring(
+  questions: QuizQuestion[],
+  answers: SavedAttemptAnswer[],
+  attempt?: { score?: unknown; max_score?: unknown },
+): AttemptScoringSummary {
+  const safeQuestions = Array.isArray(questions) ? questions : [];
+  const safeAnswers = Array.isArray(answers) ? answers : [];
+  let mcqCount = 0;
+  let mcqScore = 0;
+  let mcqMaxScore = 0;
+  let shortAnswerCount = 0;
+  let shortAnswerMaxScore = 0;
+  let shortAnswerGradedCount = 0;
+  let shortAnswerAwardedTotal = 0;
+
+  safeQuestions.forEach((question, qIndex) => {
+    const pts = questionPoints(question?.points);
+    const answer = safeAnswers.find((entry) => entry?.questionId?.endsWith(`-q${qIndex}`));
+    if (isShortAnswerQuizQuestion(question)) {
+      shortAnswerCount += 1;
+      shortAnswerMaxScore += pts;
+      if (typeof answer?.awardedPoints === 'number' && Number.isFinite(answer.awardedPoints)) {
+        shortAnswerGradedCount += 1;
+        shortAnswerAwardedTotal += answer.awardedPoints;
+      }
+      return;
+    }
+    mcqCount += 1;
+    mcqMaxScore += pts;
+    if (answer?.isCorrect === true) {
+      mcqScore += pts;
+    }
+  });
+
+  const computedMax = mcqMaxScore + shortAnswerMaxScore;
+  const fallbackMax = Number(attempt?.max_score) || 0;
+  return {
+    mcqCount,
+    mcqScore,
+    mcqMaxScore,
+    shortAnswerCount,
+    shortAnswerMaxScore,
+    shortAnswerGradedCount,
+    shortAnswerScore: shortAnswerGradedCount > 0 ? Math.round(shortAnswerAwardedTotal * 100) / 100 : null,
+    hasShortAnswers: shortAnswerCount > 0,
+    totalMaxScore: safeQuestions.length > 0 ? computedMax : fallbackMax,
+  };
 }
 
 function submissionError(message: string) {
@@ -206,20 +274,18 @@ export function normalizeAttemptAnswers(
     if (answeredQuestions.has(questionIndex)) throw submissionError('Each question can only be answered once');
     answeredQuestions.add(questionIndex);
 
-    const isShortAnswer = question.questionType === 'shortAnswer' || !question.options || question.options.length === 0;
+    const isShortAnswer = isShortAnswerQuizQuestion(question);
     const pts = questionPoints(question.points);
     if (isShortAnswer) {
       if (typeof answer.selectedAnswer !== 'string') {
         throw submissionError('Short-answer responses must be text');
       }
-      const submitted = answer.selectedAnswer.trim().toLowerCase();
-      const expected = String(question.answerText ?? '').trim().toLowerCase();
-      const isCorrect = Boolean(submitted && expected && submitted === expected);
-      if (isCorrect) score += pts;
+      // Short-answer questions are always manually graded by the teacher,
+      // never auto-graded as right or wrong at submission time.
       return {
         questionId: `${quizId}-q${questionIndex}`,
         selectedAnswer: answer.selectedAnswer,
-        isCorrect,
+        isCorrect: null,
         questionType: 'shortAnswer' as const,
         answerVersion: 2 as const,
       };
@@ -265,21 +331,29 @@ export function normalizeAttemptAnswers(
 // Older attempts saved the displayed option position. Normalize them only in
 // review responses so historic teacher views remain accurate without trusting
 // the browser or rewriting assessment records.
-function answersForReview(attempt: { id: string; answers?: any[] }, quiz: { id: string; questions?: QuizQuestion[] }): SavedAttemptAnswer[] {
+export function answersForReview(attempt: { id: string; answers?: any[] }, quiz: { id: string; questions?: QuizQuestion[] }): SavedAttemptAnswer[] {
   const questions = quiz.questions || [];
   return (Array.isArray(attempt.answers) ? attempt.answers : []).map((answer: any) => {
     try {
       const questionIndex = questionIndexFromId(answer?.questionId, quiz.id);
       const question = questions[questionIndex];
       if (!question) throw new Error('Unknown question');
-      if (answer?.answerVersion === 2) return answer as SavedAttemptAnswer;
 
-      const isShortAnswer = question.questionType === 'shortAnswer' || !question.options || question.options.length === 0;
+      const isShortAnswer = isShortAnswerQuizQuestion(question);
       if (isShortAnswer) {
-        const submitted = String(answer?.selectedAnswer ?? '').trim().toLowerCase();
-        const expected = String(question.answerText ?? '').trim().toLowerCase();
-        return { questionId: `${quiz.id}-q${questionIndex}`, selectedAnswer: String(answer?.selectedAnswer ?? ''), isCorrect: Boolean(submitted && expected && submitted === expected), questionType: 'shortAnswer', answerVersion: 2 };
+        const hasAwardedPoints = typeof answer?.awardedPoints === 'number' && Number.isFinite(answer.awardedPoints);
+        const rawText = typeof answer?.selectedAnswer === 'string' ? answer.selectedAnswer : null;
+        return {
+          questionId: `${quiz.id}-q${questionIndex}`,
+          selectedAnswer: rawText,
+          isCorrect: null,
+          questionType: 'shortAnswer' as const,
+          ...(hasAwardedPoints ? { awardedPoints: answer.awardedPoints, manuallyGraded: true } : {}),
+          answerVersion: 2 as const,
+        };
       }
+
+      if (answer?.answerVersion === 2) return answer as SavedAttemptAnswer;
 
       const displayedOptionIndex = Number(answer?.selectedAnswer);
       const selectedAnswer = Number.isInteger(displayedOptionIndex) && displayedOptionIndex >= 0 && displayedOptionIndex < question.options.length
@@ -438,7 +512,7 @@ function computeOverallDeadline(attempt: any, snapshot: TeacherQuizSnapshot): st
 
 // Review must use the same immutable question/options variant that was used
 // for grading. Live quiz edits are only a legacy fallback.
-function reviewQuizForAttempt(attempt: any, liveQuiz: any) {
+export function reviewQuizForAttempt(attempt: any, liveQuiz: any) {
   const snapshot = attempt?.teacher_quiz_snapshot;
   if (snapshot && typeof snapshot === 'object' && Array.isArray(snapshot.questions)) {
     return {
@@ -450,6 +524,7 @@ function reviewQuizForAttempt(attempt: any, liveQuiz: any) {
       // owner, and that current owner is the only teacher who may review it.
       teacher_id: liveQuiz?.teacher_id ?? snapshot.teacher_id,
       camera_monitoring: snapshot.camera_monitoring ?? liveQuiz?.camera_monitoring,
+      violation_limit: snapshot.violation_limit ?? liveQuiz?.violation_limit ?? 3,
       questions: snapshot.questions as QuizQuestion[],
     };
   }
@@ -1105,19 +1180,40 @@ export const quizService = {
       };
     }
 
+    const reviewAnswers = reviewQuiz ? answersForReview(attempt, reviewQuiz) : [];
+    const scoring = summarizeAttemptScoring(reviewQuiz?.questions || [], reviewAnswers, attempt);
+    const effectiveScore = scoring.hasShortAnswers
+      ? (scoring.shortAnswerScore !== null
+          ? Math.round((scoring.mcqScore + scoring.shortAnswerScore) * 100) / 100
+          : scoring.mcqScore)
+      : attempt.score;
+    const effectiveMaxScore = attempt.max_score || scoring.totalMaxScore;
+    const effectivePercentage = scoring.hasShortAnswers
+      ? (typeof attempt.teacher_grade === 'number' && Number.isFinite(attempt.teacher_grade)
+          ? attempt.teacher_grade
+          : (effectiveMaxScore > 0 ? Math.round((effectiveScore / effectiveMaxScore) * 100) : 0))
+      : (effectiveMaxScore > 0 ? Math.round((attempt.score / effectiveMaxScore) * 100) : 0);
+
     return {
       id: attempt.id,
-      score: attempt.score,
-      maxScore: attempt.max_score,
-      percentage: attempt.max_score > 0 ? Math.round((attempt.score / attempt.max_score) * 100) : 0,
+      score: effectiveScore,
+      maxScore: effectiveMaxScore,
+      percentage: effectivePercentage,
+      hasShortAnswers: scoring.hasShortAnswers,
+      mcqScore: scoring.mcqScore,
+      mcqMaxScore: scoring.mcqMaxScore,
+      shortAnswerCount: scoring.shortAnswerCount,
+      shortAnswerMaxScore: scoring.shortAnswerMaxScore,
+      shortAnswerScore: scoring.shortAnswerScore,
       status: attempt.status,
       startedAt: attempt.started_at,
       completedAt: attempt.completed_at,
-      answers: reviewQuiz ? answersForReview(attempt, reviewQuiz) : [],
+      answers: reviewAnswers,
       ...(showViolations
         ? {
             violations: persistedViolations,
             violationCount: persistedViolations.length,
+            violationLimit: reviewQuiz?.violation_limit ?? 3,
             submissionReason: attempt.submission_reason,
             studentName: attemptStudent?.name || 'Unknown student',
             studentEmail: attemptStudent?.email || '',
@@ -1142,7 +1238,7 @@ export const quizService = {
     // Get all quizzes by this teacher
     const { data: quizzes, error: quizzesError } = await supabase
       .from('teacher_quizzes')
-      .select('id, title, questions')
+      .select('id, title, questions, violation_limit, course_id')
       .eq('teacher_id', teacherId);
 
     if (quizzesError || !Array.isArray(quizzes)) throw Object.assign(new Error('Student submissions could not be loaded. Please retry.'), { statusCode: 503 });
@@ -1177,7 +1273,22 @@ export const quizService = {
     return attempts.map(attempt => {
       const user = userMap.get(attempt.user_id) || { name: 'Unknown', email: '' };
       const normalizedViolations = violationsByAttempt.get(attempt.id) || [];
-      const reviewQuiz = reviewQuizForAttempt(attempt, quizMap.get(attempt.quiz_id));
+      const liveQuiz = quizMap.get(attempt.quiz_id);
+      const reviewQuiz = reviewQuizForAttempt(attempt, liveQuiz);
+      const reviewAnswers = reviewQuiz ? answersForReview(attempt, reviewQuiz) : [];
+      const scoring = summarizeAttemptScoring(reviewQuiz?.questions || [], reviewAnswers, attempt);
+      const effectiveMaxScore = attempt.max_score || scoring.totalMaxScore;
+      const effectiveScore = scoring.hasShortAnswers
+        ? (scoring.shortAnswerScore !== null
+            ? Math.round((scoring.mcqScore + scoring.shortAnswerScore) * 100) / 100
+            : scoring.mcqScore)
+        : attempt.score;
+      const effectivePercentage = scoring.hasShortAnswers
+        ? (typeof attempt.teacher_grade === 'number' && Number.isFinite(attempt.teacher_grade)
+            ? attempt.teacher_grade
+            : (effectiveMaxScore > 0 ? Math.round((effectiveScore / effectiveMaxScore) * 100) : 0))
+        : (effectiveMaxScore > 0 ? Math.round((attempt.score / effectiveMaxScore) * 100) : 0);
+
       return {
         id: attempt.id,
         quizId: attempt.quiz_id,
@@ -1185,17 +1296,25 @@ export const quizService = {
         studentId: attempt.user_id,
         studentName: user.name || 'Unknown',
         studentEmail: user.email || '',
-        score: attempt.score,
-        maxScore: attempt.max_score,
-        percentage: attempt.max_score > 0 ? Math.round((attempt.score / attempt.max_score) * 100) : 0,
+        score: effectiveScore,
+        maxScore: effectiveMaxScore,
+        percentage: effectivePercentage,
+        hasShortAnswers: scoring.hasShortAnswers,
+        mcqScore: scoring.mcqScore,
+        mcqMaxScore: scoring.mcqMaxScore,
+        shortAnswerCount: scoring.shortAnswerCount,
+        shortAnswerMaxScore: scoring.shortAnswerMaxScore,
+        shortAnswerScore: scoring.shortAnswerScore,
         status: attempt.status,
         startedAt: attempt.started_at,
         completedAt: attempt.completed_at,
         teacherGrade: attempt.teacher_grade,
         teacherFeedback: attempt.teacher_feedback,
-        answers: reviewQuiz ? answersForReview(attempt, reviewQuiz) : [],
+        answers: reviewAnswers,
+        quizQuestions: reviewQuiz?.questions || [],
         violations: normalizedViolations,
         violationCount: normalizedViolations.length,
+        violationLimit: reviewQuiz?.violation_limit ?? liveQuiz?.violation_limit ?? 3,
         autoSubmitted: attempt.auto_submitted,
         submissionReason: attempt.submission_reason,
       };
@@ -1218,20 +1337,30 @@ export const quizService = {
     return {
       id: quiz.id,
       title: quiz.title,
+      violationLimit: quiz.violation_limit ?? 3,
       questions: quiz.questions || [],
     };
   },
 
-  // Grade a submission
-  async gradeSubmission(submissionId: string, teacherId: string, grade: number, feedback: string) {
+  // Grade a submission (supports optional per-question points for short answers)
+  async gradeSubmission(
+    submissionId: string,
+    teacherId: string,
+    grade: number,
+    feedback: string,
+    questionGrades?: Record<string, number>,
+  ) {
     if (typeof grade !== 'number' || !Number.isFinite(grade) || grade < 0 || grade > 100 ||
         typeof feedback !== 'string' || feedback.length > 5000) {
       throw Object.assign(new Error('Provide a grade from 0 to 100 and feedback of at most 5000 characters.'), { statusCode: 400 });
     }
+    if (questionGrades !== undefined && (typeof questionGrades !== 'object' || questionGrades === null || Array.isArray(questionGrades))) {
+      throw Object.assign(new Error('Question grades must be an object mapping question IDs to awarded points.'), { statusCode: 400 });
+    }
     // Verify the submission belongs to a quiz by this teacher
     const { data: attempt } = await supabase
       .from('quiz_attempts')
-      .select('quiz_id, user_id, status')
+      .select('quiz_id, user_id, status, answers, teacher_quiz_snapshot')
       .eq('id', submissionId)
       .single();
 
@@ -1241,7 +1370,7 @@ export const quizService = {
 
     const { data: quiz } = await supabase
       .from('teacher_quizzes')
-      .select('teacher_id, title')
+      .select('teacher_id, title, questions')
       .eq('id', attempt.quiz_id)
       .single();
 
@@ -1253,13 +1382,76 @@ export const quizService = {
       throw Object.assign(new Error('Only completed attempts can be reviewed.'), { statusCode: 409 });
     }
 
-    // Update the attempt with grade and feedback
+    const roundedGrade = Math.round(grade);
+    const updatePayload: Record<string, unknown> = {
+      teacher_grade: roundedGrade,
+      teacher_feedback: feedback,
+    };
+
+    if (questionGrades && Object.keys(questionGrades).length > 0) {
+      const reviewQuiz = reviewQuizForAttempt(attempt, { ...quiz, id: attempt.quiz_id });
+      const questions: QuizQuestion[] = Array.isArray(reviewQuiz?.questions) ? reviewQuiz.questions : [];
+      const quizIdStr = String(reviewQuiz?.id || attempt.quiz_id);
+      const existingAnswers = reviewQuiz
+        ? answersForReview({ id: submissionId, answers: attempt.answers }, { id: quizIdStr, questions })
+        : [];
+      const answerByIndex = new Map<number, SavedAttemptAnswer>();
+      existingAnswers.forEach((ans) => {
+        try {
+          const idx = questionIndexFromId(ans.questionId, quizIdStr);
+          answerByIndex.set(idx, ans);
+        } catch {
+          // Ignore malformed legacy IDs
+        }
+      });
+
+      for (const [qId, rawAwarded] of Object.entries(questionGrades)) {
+        const qIndex = questionIndexFromId(qId, quizIdStr);
+        const question = questions[qIndex];
+        if (!question) {
+          throw submissionError(`Question grade references an unknown question (${qId}).`);
+        }
+        if (!isShortAnswerQuizQuestion(question)) {
+          throw submissionError(`Question ${qIndex + 1} is an auto-graded MCQ and cannot be manually scored individually.`);
+        }
+        const maxPts = questionPoints(question.points);
+        if (typeof rawAwarded !== 'number' || !Number.isFinite(rawAwarded) || rawAwarded < 0 || rawAwarded > maxPts) {
+          throw submissionError(`Question ${qIndex + 1}: awarded points must be between 0 and ${maxPts}.`);
+        }
+        const awardedPoints = Math.round(rawAwarded * 100) / 100;
+        const prev = answerByIndex.get(qIndex);
+        answerByIndex.set(qIndex, {
+          questionId: `${quizIdStr}-q${qIndex}`,
+          selectedAnswer: typeof prev?.selectedAnswer === 'string' ? prev.selectedAnswer : null,
+          isCorrect: null,
+          questionType: 'shortAnswer',
+          awardedPoints,
+          manuallyGraded: true,
+          answerVersion: 2,
+        });
+      }
+
+      const mergedAnswers: SavedAttemptAnswer[] = questions.map((question, qIndex) => {
+        const existing = answerByIndex.get(qIndex);
+        if (existing) return existing;
+        const isShort = isShortAnswerQuizQuestion(question);
+        return {
+          questionId: `${quizIdStr}-q${qIndex}`,
+          selectedAnswer: null,
+          isCorrect: isShort ? null : false,
+          questionType: isShort ? 'shortAnswer' : 'multipleChoice',
+          answerVersion: 2,
+        };
+      });
+
+      updatePayload.answers = mergedAnswers;
+    }
+
+    // Update the attempt with grade, feedback, and any manual per-question marks.
+    // Keep attempt.score intact as the original automatic MCQ score.
     const { data: updated, error: updateError } = await supabase
       .from('quiz_attempts')
-      .update({
-        teacher_grade: grade,
-        teacher_feedback: feedback,
-      })
+      .update(updatePayload)
       .eq('id', submissionId)
       .eq('status', 'completed')
       .select('id');
@@ -1271,7 +1463,7 @@ export const quizService = {
     await supabase.from('notifications').insert([{
       user_id: attempt.user_id,
       title: 'Exam Graded!',
-      message: `Your exam "${quiz.title}" has been graded. Grade: ${grade}%`,
+      message: `Your exam "${quiz.title}" has been graded. Grade: ${roundedGrade}%`,
       type: 'grade',
       quiz_id: attempt.quiz_id,
       is_read: false,

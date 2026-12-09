@@ -122,13 +122,13 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('per-course marks export', () => {
-  it('rejects requests without a courseId so multiple courses are never mixed', async () => {
+  it('rejects requests without a quizId or courseId so multiple courses are never mixed', async () => {
     const res = await request(app)
       .get('/api/analytics/teacher/export-marks')
       .set('Authorization', token('teacher-1'));
 
     expect(res.status).toBe(400);
-    expect(res.body.error?.message || res.body.message).toMatch(/single course/i);
+    expect(res.body.error?.message || res.body.message).toMatch(/quiz or course/i);
   });
 
   it('rejects unsupported export formats', async () => {
@@ -157,8 +157,8 @@ describe('per-course marks export', () => {
     expect(res.headers['content-disposition']).toMatch(/ai_theory_marks_\d{4}-\d{2}-\d{2}\.csv/);
     expect(res.headers['x-export-row-count']).toBe('2');
 
-    expect(res.text).toContain('AI Theory,Ayesha Khan,ayesha@eraedu.test,AI Midterm,9,10,90,2026-11-20');
-    expect(res.text).toContain('AI Theory,Bilal Ahmed,bilal@eraedu.test,AI Midterm,8.5,10,85,2026-11-21');
+    expect(res.text).toContain('1,Ayesha Khan,ayesha@eraedu.test,AI Theory,AI Midterm,,9,N/A,9,10,90,Auto-Graded,0,2026-11-20 10:00,');
+    expect(res.text).toContain('2,Bilal Ahmed,bilal@eraedu.test,AI Theory,AI Midterm,,0,N/A,8.5,10,85,Graded,0,2026-11-21 10:00,');
     expect(res.text).not.toContain('Database Systems');
     expect(res.text).not.toContain('SQL Quiz 1');
   });

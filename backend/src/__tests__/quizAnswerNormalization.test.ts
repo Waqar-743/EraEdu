@@ -65,7 +65,7 @@ describe('normalized teacher-quiz answers', () => {
     expect(() => normalizeAttemptAnswers(quizId, 'attempt-invalid', questions, answers as any)).toThrow(message);
   });
 
-  it('awards per-question points across mixed MCQ and short-answer questions', () => {
+  it('awards weighted MCQ points while leaving short-answer questions ungraded (isCorrect = null)', () => {
     const weightedQuestions = [
       { text: 'Q1', options: ['A', 'B', 'C'], correctAnswer: 0, difficulty: 'Easy', points: 4 },
       { text: 'Q2', options: [], correctAnswer: -1, questionType: 'shortAnswer' as const, answerText: 'photon', difficulty: 'Hard', points: 6 },
@@ -76,7 +76,9 @@ describe('normalized teacher-quiz answers', () => {
       { questionId: `${quizId}-q0`, selectedAnswer: displayedRight },
       { questionId: `${quizId}-q1`, selectedAnswer: 'Photon' },
     ]);
-    expect(result.score).toBe(10);
+    expect(result.score).toBe(4);
+    expect(result.answers[0]).toMatchObject({ questionType: 'multipleChoice', isCorrect: true });
+    expect(result.answers[1]).toMatchObject({ questionType: 'shortAnswer', selectedAnswer: 'Photon', isCorrect: null });
   });
 });
 
@@ -252,6 +254,75 @@ describe('completed-attempt review boundary', () => {
     setup('completed');
     await expect(quizService.gradeSubmission('attempt-1', 'teacher-2', 33, 'Reviewed')).rejects.toThrow('Unauthorized');
     await expect(quizService.gradeSubmission('attempt-1', 'teacher-1', NaN, '')).rejects.toMatchObject({ statusCode: 400 });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('persists manual per-question points for short answers without overwriting MCQ auto-grading', async () => {
+    const mixedQuestions = [
+      { text: 'MCQ', options: ['A', 'B'], correctAnswer: 0, difficulty: 'Easy', points: 2 },
+      { text: 'Explain agents', options: [], correctAnswer: -1, questionType: 'shortAnswer' as const, difficulty: 'Medium', points: 3 },
+    ];
+    update.mockReset();
+    statusFilter.mockReset().mockReturnValue({ select: async () => ({ data: [{ id: 'attempt-1' }], error: null }) });
+    update.mockReturnValue({ eq: () => ({ eq: statusFilter }) });
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'quiz_attempts') {
+        return {
+          select: () => ({
+            eq: () => ({
+              single: async () => ({
+                data: {
+                  quiz_id: quizId,
+                  user_id: 'student-1',
+                  status: 'completed',
+                  answers: [
+                    { questionId: `${quizId}-q0`, selectedAnswer: 0, isCorrect: true, questionType: 'multipleChoice', answerVersion: 2 },
+                    { questionId: `${quizId}-q1`, selectedAnswer: 'Agents reason and act', isCorrect: false, questionType: 'shortAnswer', answerVersion: 2 },
+                  ],
+                  teacher_quiz_snapshot: { id: quizId, title: 'Agentic AI', teacher_id: 'teacher-1', questions: mixedQuestions },
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update,
+        };
+      }
+      if (table === 'teacher_quizzes') {
+        return { select: () => ({ eq: () => ({ single: async () => ({ data: { teacher_id: 'teacher-1', title: 'Agentic AI', questions: mixedQuestions }, error: null }) }) }) };
+      }
+      if (table === 'notifications') return { insert: async () => ({ error: null }) };
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    await expect(
+      quizService.gradeSubmission('attempt-1', 'teacher-1', 90, 'Great explanation', { [`${quizId}-q1`]: 2.5 }),
+    ).resolves.toEqual({ success: true });
+
+    expect(update).toHaveBeenCalledWith({
+      teacher_grade: 90,
+      teacher_feedback: 'Great explanation',
+      answers: [
+        { questionId: `${quizId}-q0`, selectedAnswer: 0, isCorrect: true, questionType: 'multipleChoice', answerVersion: 2 },
+        {
+          questionId: `${quizId}-q1`,
+          selectedAnswer: 'Agents reason and act',
+          isCorrect: null,
+          questionType: 'shortAnswer',
+          awardedPoints: 2.5,
+          manuallyGraded: true,
+          answerVersion: 2,
+        },
+      ],
+    });
+
+    update.mockClear();
+    await expect(
+      quizService.gradeSubmission('attempt-1', 'teacher-1', 90, '', { [`${quizId}-q1`]: 4 }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      quizService.gradeSubmission('attempt-1', 'teacher-1', 90, '', { [`${quizId}-q0`]: 2 }),
+    ).rejects.toMatchObject({ statusCode: 400 });
     expect(update).not.toHaveBeenCalled();
   });
 });

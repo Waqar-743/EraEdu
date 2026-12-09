@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DataTable } from '../../../components/shared';
 import api from '../../../services/api';
-import { downloadCourseMarks, type MarksExportFormat } from '../../../services/courseMarksExport';
+import { downloadCourseMarks, type MarksExportFormat } from '../../../services/marksExport';
 import { useAuthStore } from '../../../store/authStore';
 import toast from 'react-hot-toast';
 import { parseCourseCapacity } from '../../../utils/courseCapacity';
