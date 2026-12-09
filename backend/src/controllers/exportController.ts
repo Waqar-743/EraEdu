@@ -36,7 +36,7 @@ export const exportMarksCSV = asyncHandler(async (req: Request, res: Response) =
   );
 
   if (rawFormat === 'csv') {
-    const csv = Buffer.from(`\uFEFF${exportService.generateCSV(exportData.rows)}`, 'utf8');
+    const csv = Buffer.from(`\uFEFF${exportService.generateCSV(exportData.rows, exportData.questionHeaders)}`, 'utf8');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.csv"`);
     res.setHeader('Content-Length', String(csv.length));

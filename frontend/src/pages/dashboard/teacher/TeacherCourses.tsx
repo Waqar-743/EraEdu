@@ -252,14 +252,12 @@ const TeacherCourses = () => {
     },
     {
       key: 'avgScore' as keyof TeacherCourse,
-      header: 'Avg Score',
+      header: 'Avg Marks',
       render: (course: TeacherCourse) => (
-        <span className={`font-medium ${
-          (course.avgScore || 0) >= 80 ? 'text-green-600' :
-          (course.avgScore || 0) >= 60 ? 'text-yellow-600' :
-          'text-gray-400'
-        }`}>
-          {course.avgScore ? `${course.avgScore}%` : '-'}
+        <span className="font-medium text-gray-600">
+          {typeof (course as any).avgMarks === 'number' && typeof (course as any).avgMaxMarks === 'number'
+            ? `${(course as any).avgMarks} / ${(course as any).avgMaxMarks}`
+            : '—'}
         </span>
       ),
     },

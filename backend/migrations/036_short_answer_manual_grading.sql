@@ -1,7 +1,28 @@
--- Short-answer questions are always teacher-graded and must never be
--- auto-graded by exact text match or marked incorrect at submission time.
+-- Disable auto-grading for ALL teacher-assigned exam questions (both MCQs and
+-- short questions) on student submission, time expiration, and violation
+-- auto-submission. Adds teacher_marks for exact mark storage and an atomic
+-- helper to auto-submit expired in-progress attempts without auto-grading.
 -- Safe and idempotent. Apply after 035.
 BEGIN;
+
+ALTER TABLE public.quiz_attempts
+  ADD COLUMN IF NOT EXISTS teacher_marks NUMERIC(10, 2);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'public.quiz_attempts'::regclass
+      AND conname = 'quiz_attempts_teacher_marks_check'
+  ) THEN
+    ALTER TABLE public.quiz_attempts
+      ADD CONSTRAINT quiz_attempts_teacher_marks_check
+      CHECK (teacher_marks IS NULL OR teacher_marks >= 0);
+  END IF;
+END $$;
+
+REVOKE ALL PRIVILEGES (teacher_marks) ON TABLE public.quiz_attempts FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.teacher_attempt_action(
   p_student_id uuid,
@@ -20,7 +41,10 @@ DECLARE
   v_attempt_user_id uuid;
   v_attempt_quiz_id uuid;
   v_now timestamptz;
+  v_window_seconds integer;
   v_overall_deadline timestamptz;
+  v_scheduled_start timestamptz;
+  v_scheduled_end timestamptz;
   v_raw_minutes text;
   v_state jsonb;
   v_answer jsonb;
@@ -38,8 +62,6 @@ BEGIN
     RAISE EXCEPTION 'Invalid teacher exam action';
   END IF;
 
-  -- Pair-lock before the row lock to serialize this action with starts,
-  -- finalization, and violation threshold submission for the same attempt.
   SELECT user_id, quiz_id
   INTO v_attempt_user_id, v_attempt_quiz_id
   FROM public.quiz_attempts
@@ -59,8 +81,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Exam attempt not found';
   END IF;
-  -- This must happen after the lock: a request queued behind another tab
-  -- must not calculate expiry from the time it started waiting.
+
   v_now := clock_timestamp();
   IF v_attempt.teacher_quiz_snapshot IS NULL THEN
     RAISE EXCEPTION 'Legacy teacher exam attempt requires administrator review';
@@ -77,14 +98,35 @@ BEGIN
 
   v_raw_minutes := v_attempt.teacher_quiz_snapshot ->> 'time_limit';
   IF v_raw_minutes ~ '^[0-9]{1,5}$' AND v_raw_minutes::integer BETWEEN 1 AND 10080 THEN
-    v_overall_deadline := v_attempt.started_at + make_interval(mins => v_raw_minutes::integer);
+    v_window_seconds := v_raw_minutes::integer * 60;
+  ELSE
+    SELECT GREATEST(60, COALESCE(SUM(
+      CASE
+        WHEN (q ->> 'timeLimit') ~ '^[0-9]{1,5}$' AND (q ->> 'timeLimit')::integer BETWEEN 1 AND 86400
+        THEN (q ->> 'timeLimit')::integer
+        ELSE 60
+      END
+    )::integer, 1800))
+    INTO v_window_seconds
+    FROM jsonb_array_elements(v_attempt.teacher_quiz_snapshot -> 'questions') AS q;
   END IF;
 
-  -- At the overall deadline the server finalizes existing saved answers. An
-  -- answer action returns the completed state rather than accepting a change.
+  v_overall_deadline := v_attempt.started_at + make_interval(secs => v_window_seconds);
+  IF NULLIF(v_attempt.teacher_quiz_snapshot ->> 'scheduled_start', '') IS NOT NULL THEN
+    BEGIN
+      v_scheduled_start := (v_attempt.teacher_quiz_snapshot ->> 'scheduled_start')::timestamptz;
+      v_scheduled_end := v_scheduled_start + make_interval(secs => v_window_seconds);
+      v_overall_deadline := LEAST(v_overall_deadline, v_scheduled_end);
+    EXCEPTION WHEN OTHERS THEN
+      v_scheduled_end := NULL;
+    END;
+  END IF;
+
+  -- At the overall deadline (including a scheduled exam's global end time for
+  -- late joiners), auto-submit existing saved answers without auto-grading.
   IF v_overall_deadline IS NOT NULL AND v_now >= v_overall_deadline THEN
     RETURN public.finish_teacher_attempt(v_attempt.id, 'time_expired')
-      || jsonb_build_object('expired', true);
+      || jsonb_build_object('expired', true, 'overallDeadlineAt', v_overall_deadline);
   END IF;
 
   v_state := CASE
@@ -166,12 +208,10 @@ BEGIN
 
       IF (v_state -> v_question_id -> 'answer') = v_answer
          OR (
-           v_is_short
-           AND (v_state -> v_question_id -> 'answer' ->> 'questionType') = 'shortAnswer'
-           AND jsonb_typeof(v_answer -> 'selectedAnswer') = 'string'
-           AND (v_state -> v_question_id -> 'answer' ->> 'selectedAnswer') IS NOT DISTINCT FROM (v_answer ->> 'selectedAnswer')
+           (v_state -> v_question_id -> 'answer') IS NOT NULL
+           AND (v_state -> v_question_id -> 'answer' -> 'selectedAnswer') = (v_answer -> 'selectedAnswer')
          ) THEN
-        CONTINUE; -- a timed-out retry is safe only when it is identical
+        CONTINUE;
       END IF;
       IF (v_state -> v_question_id ->> 'deadlineAt')::timestamptz <= v_now THEN
         RAISE EXCEPTION 'Question deadline has passed';
@@ -181,7 +221,7 @@ BEGIN
         IF jsonb_typeof(v_answer -> 'selectedAnswer') <> 'string' THEN
           RAISE EXCEPTION 'Short-answer responses must be text';
         END IF;
-        -- Short-answer questions are always manually graded by the teacher.
+        -- Never auto-grade; teacher assigns marks manually during review.
         v_canonical := jsonb_build_object(
           'questionId', v_question_id,
           'selectedAnswer', v_answer ->> 'selectedAnswer',
@@ -194,7 +234,7 @@ BEGIN
           v_canonical := jsonb_build_object(
             'questionId', v_question_id,
             'selectedAnswer', NULL,
-            'isCorrect', false,
+            'isCorrect', NULL,
             'questionType', 'multipleChoice',
             'answerVersion', 2
           );
@@ -202,16 +242,15 @@ BEGIN
           AND (v_answer ->> 'selectedAnswer') ~ '^[0-9]{1,6}$' THEN
           v_selected := (v_answer ->> 'selectedAnswer')::integer;
           IF jsonb_typeof(v_question -> 'options') <> 'array'
-             OR COALESCE(v_question ->> 'correctAnswer', '') !~ '^[0-9]{1,6}$'
              OR v_selected < 0
-             OR v_selected >= jsonb_array_length(v_question -> 'options')
-             OR (v_question ->> 'correctAnswer')::integer >= jsonb_array_length(v_question -> 'options') THEN
+             OR v_selected >= jsonb_array_length(v_question -> 'options') THEN
             RAISE EXCEPTION 'Selected option is out of range';
           END IF;
+          -- Record canonical option choice only; never auto-grade.
           v_canonical := jsonb_build_object(
             'questionId', v_question_id,
             'selectedAnswer', v_selected,
-            'isCorrect', v_selected = (v_question ->> 'correctAnswer')::integer,
+            'isCorrect', NULL,
             'questionType', 'multipleChoice',
             'answerVersion', 2
           );
@@ -230,7 +269,11 @@ BEGIN
     RETURN public.finish_teacher_attempt(v_attempt.id, 'student');
   END IF;
 
-  RETURN to_jsonb(v_attempt) || jsonb_build_object('serverNow', v_now, 'expired', false);
+  RETURN to_jsonb(v_attempt) || jsonb_build_object(
+    'serverNow', v_now,
+    'overallDeadlineAt', v_overall_deadline,
+    'expired', false
+  );
 END;
 $$;
 
@@ -248,7 +291,6 @@ DECLARE
   v_attempt_user_id uuid;
   v_attempt_quiz_id uuid;
   v_answers jsonb;
-  v_score integer;
   v_max_score integer;
   v_now timestamptz;
 BEGIN
@@ -287,67 +329,42 @@ BEGIN
     RETURN to_jsonb(v_attempt) || jsonb_build_object('serverNow', v_now, 'newlyCompleted', false);
   END IF;
 
+  -- Preserve all saved student answers without auto-grading ANY question.
+  -- Teacher assigns marks per question during review.
   SELECT
     COALESCE(jsonb_agg(answer ORDER BY question_index), '[]'::jsonb),
-    COALESCE(SUM(CASE
-      WHEN NOT is_short_answer AND COALESCE(answer ->> 'isCorrect', 'false') = 'true'
-      THEN question_points
-      ELSE 0
-    END), 0)::integer,
     COALESCE(SUM(question_points), 0)::integer
-  INTO v_answers, v_score, v_max_score
+  INTO v_answers, v_max_score
   FROM (
     SELECT
       ordinality - 1 AS question_index,
-      (
-        item ->> 'questionType' = 'shortAnswer'
-        OR CASE
-          WHEN jsonb_typeof(item -> 'options') = 'array'
-            THEN jsonb_array_length(item -> 'options')
-          ELSE 0
-        END = 0
-      ) AS is_short_answer,
       CASE
         WHEN (item ->> 'points') ~ '^[0-9]{1,4}$' AND (item ->> 'points')::integer BETWEEN 1 AND 1000
         THEN (item ->> 'points')::integer
         ELSE 1
       END AS question_points,
-      CASE
-        WHEN (
-          item ->> 'questionType' = 'shortAnswer'
-          OR CASE
-            WHEN jsonb_typeof(item -> 'options') = 'array'
-              THEN jsonb_array_length(item -> 'options')
-            ELSE 0
-          END = 0
-        ) THEN
-          jsonb_build_object(
-            'questionId', v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text,
-            'selectedAnswer', COALESCE(
-              v_attempt.teacher_question_state
-                -> (v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text)
-                -> 'answer'
-                -> 'selectedAnswer',
-              'null'::jsonb
-            ),
-            'isCorrect', NULL,
-            'questionType', 'shortAnswer',
-            'answerVersion', 2
-          )
-        ELSE
-          COALESCE(
-            v_attempt.teacher_question_state
-              -> (v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text)
-              -> 'answer',
-            jsonb_build_object(
-              'questionId', v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text,
-              'selectedAnswer', NULL,
-              'isCorrect', false,
-              'questionType', 'multipleChoice',
-              'answerVersion', 2
-            )
-          )
-      END AS answer
+      jsonb_build_object(
+        'questionId', v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text,
+        'selectedAnswer', COALESCE(
+          v_attempt.teacher_question_state
+            -> (v_attempt.quiz_id::text || '-q' || (ordinality - 1)::text)
+            -> 'answer'
+            -> 'selectedAnswer',
+          'null'::jsonb
+        ),
+        'isCorrect', NULL,
+        'questionType', CASE
+          WHEN item ->> 'questionType' = 'shortAnswer'
+            OR CASE
+              WHEN jsonb_typeof(item -> 'options') = 'array'
+                THEN jsonb_array_length(item -> 'options')
+              ELSE 0
+            END = 0
+          THEN 'shortAnswer'
+          ELSE 'multipleChoice'
+        END,
+        'answerVersion', 2
+      ) AS answer
     FROM jsonb_array_elements(v_attempt.teacher_quiz_snapshot -> 'questions')
       WITH ORDINALITY AS question(item, ordinality)
   ) AS materialized_answers;
@@ -356,7 +373,7 @@ BEGIN
   SET status = 'completed',
       completed_at = v_now,
       answers = v_answers,
-      score = COALESCE(v_score, 0),
+      score = 0,
       max_score = COALESCE(v_max_score, 0),
       total_questions = jsonb_array_length(v_attempt.teacher_quiz_snapshot -> 'questions'),
       auto_submitted = p_reason <> 'student',
@@ -369,14 +386,84 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.finalize_expired_teacher_attempts(
+  p_quiz_ids uuid[] DEFAULT NULL,
+  p_student_id uuid DEFAULT NULL
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_rec RECORD;
+  v_now timestamptz;
+  v_raw_minutes text;
+  v_window_seconds integer;
+  v_overall_deadline timestamptz;
+  v_scheduled_start timestamptz;
+  v_scheduled_end timestamptz;
+  v_finalized integer := 0;
+BEGIN
+  v_now := clock_timestamp();
+  FOR v_rec IN
+    SELECT id, started_at, teacher_quiz_snapshot
+    FROM public.quiz_attempts
+    WHERE topic_id IS NULL
+      AND status = 'in-progress'
+      AND teacher_quiz_snapshot IS NOT NULL
+      AND jsonb_typeof(teacher_quiz_snapshot -> 'questions') = 'array'
+      AND (p_quiz_ids IS NULL OR quiz_id = ANY(p_quiz_ids))
+      AND (p_student_id IS NULL OR user_id = p_student_id)
+  LOOP
+    v_raw_minutes := v_rec.teacher_quiz_snapshot ->> 'time_limit';
+    IF v_raw_minutes ~ '^[0-9]{1,5}$' AND v_raw_minutes::integer BETWEEN 1 AND 10080 THEN
+      v_window_seconds := v_raw_minutes::integer * 60;
+    ELSE
+      SELECT GREATEST(60, COALESCE(SUM(
+        CASE
+          WHEN (q ->> 'timeLimit') ~ '^[0-9]{1,5}$' AND (q ->> 'timeLimit')::integer BETWEEN 1 AND 86400
+          THEN (q ->> 'timeLimit')::integer
+          ELSE 60
+        END
+      )::integer, 1800))
+      INTO v_window_seconds
+      FROM jsonb_array_elements(v_rec.teacher_quiz_snapshot -> 'questions') AS q;
+    END IF;
+
+    v_overall_deadline := v_rec.started_at + make_interval(secs => v_window_seconds);
+    IF NULLIF(v_rec.teacher_quiz_snapshot ->> 'scheduled_start', '') IS NOT NULL THEN
+      BEGIN
+        v_scheduled_start := (v_rec.teacher_quiz_snapshot ->> 'scheduled_start')::timestamptz;
+        v_scheduled_end := v_scheduled_start + make_interval(secs => v_window_seconds);
+        v_overall_deadline := LEAST(v_overall_deadline, v_scheduled_end);
+      EXCEPTION WHEN OTHERS THEN
+        v_scheduled_end := NULL;
+      END;
+    END IF;
+
+    IF v_overall_deadline IS NOT NULL AND v_now >= v_overall_deadline THEN
+      PERFORM public.finish_teacher_attempt(v_rec.id, 'time_expired');
+      v_finalized := v_finalized + 1;
+    END IF;
+  END LOOP;
+
+  RETURN v_finalized;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.finish_teacher_attempt(uuid, text),
-  public.teacher_attempt_action(uuid, uuid, text, text, jsonb)
+  public.teacher_attempt_action(uuid, uuid, text, text, jsonb),
+  public.finalize_expired_teacher_attempts(uuid[], uuid)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.teacher_attempt_action(uuid, uuid, text, text, jsonb)
+GRANT EXECUTE ON FUNCTION public.teacher_attempt_action(uuid, uuid, text, text, jsonb),
+  public.finalize_expired_teacher_attempts(uuid[], uuid)
   TO service_role;
 
 COMMENT ON FUNCTION public.finish_teacher_attempt(uuid, text) IS
-  'Finalize a teacher-code exam attempt: auto-scores multiple-choice questions by points and leaves short-answer questions pending manual teacher grading (isCorrect = null).';
+  'Finalize a teacher-code exam attempt on student submit, time expiration, or violations without auto-grading any question; all questions await manual teacher grading.';
+COMMENT ON FUNCTION public.finalize_expired_teacher_attempts(uuid[], uuid) IS
+  'Automatically submit any expired in-progress teacher exam attempts with submission_reason = time_expired and zero auto-grading so teachers can review and grade saved answers.';
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
