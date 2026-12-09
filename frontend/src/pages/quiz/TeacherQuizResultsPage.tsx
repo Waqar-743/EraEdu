@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { CheckCircleIcon, XCircleIcon, TrophyIcon, ArrowLeftIcon } from '@heroicons/react/24/solid';
-import { ClockIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { ClockIcon, ExclamationTriangleIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { PostQuizFeedbackModal } from '../../components/shared';
 import { useAuthStore } from '../../store/authStore';
 
@@ -37,10 +37,23 @@ interface AttemptResult {
   score?: number;
   maxScore?: number;
   percentage?: number;
+  hasShortAnswers?: boolean;
+  mcqScore?: number;
+  mcqMaxScore?: number;
+  shortAnswerCount?: number;
+  shortAnswerMaxScore?: number;
+  shortAnswerScore?: number | null;
   status: string;
   startedAt: string;
   completedAt: string;
-  answers: { questionId: string; selectedAnswer: number | string | null; isCorrect: boolean; questionType?: 'multipleChoice' | 'shortAnswer' }[];
+  answers: {
+    questionId: string;
+    selectedAnswer: number | string | null;
+    isCorrect: boolean | null;
+    questionType?: 'multipleChoice' | 'shortAnswer';
+    awardedPoints?: number | null;
+    manuallyGraded?: boolean;
+  }[];
   violations: Violation[];
   reviewPending?: boolean;
   reviewStatus?: 'pending' | 'reviewed';
@@ -124,8 +137,13 @@ const TeacherQuizResultsPage = () => {
   }
 
   const isPendingReview = result.reviewStatus === 'pending' || !!result.reviewPending;
-  const percentage = result.percentage ?? 0;
+  const hasFinalTeacherGrade = typeof result.teacherGrade === 'number' && Number.isFinite(result.teacherGrade);
+  const percentage = hasFinalTeacherGrade ? result.teacherGrade! : (result.percentage ?? 0);
   const isPassing = percentage >= 60;
+  const maxScore = result.maxScore ?? 0;
+  const displayedPoints = result.hasShortAnswers && hasFinalTeacherGrade && result.shortAnswerScore == null && maxScore > 0
+    ? Math.round((result.teacherGrade! / 100) * maxScore * 100) / 100
+    : (result.score ?? 0);
 
   if (isPendingReview) {
     return (
@@ -200,10 +218,10 @@ const TeacherQuizResultsPage = () => {
           <div className="grid grid-cols-4 gap-4 mb-6">
             <div className="text-center p-4 bg-primary-50 rounded-lg">
               <p className="text-4xl font-bold text-primary-600">{percentage}%</p>
-              <p className="text-sm text-gray-500">Score</p>
+              <p className="text-sm text-gray-500">{hasFinalTeacherGrade ? 'Final Grade' : 'Score'}</p>
             </div>
             <div className="text-center p-4 bg-green-50 rounded-lg">
-              <p className="text-4xl font-bold text-green-600">{result.score ?? 0}/{result.maxScore ?? 0}</p>
+              <p className="text-4xl font-bold text-green-600">{displayedPoints}/{maxScore}</p>
               <p className="text-sm text-gray-500">Points</p>
             </div>
             <div className={`text-center p-4 rounded-lg ${
@@ -273,14 +291,23 @@ const TeacherQuizResultsPage = () => {
                      a.questionId.endsWith(`-q${qIndex}`)
               );
               const selectedIndex = typeof userAnswer?.selectedAnswer === 'number' ? userAnswer.selectedAnswer : -1;
-              const isCorrect = userAnswer?.isCorrect === true;
               const isShortAnswer = question.questionType === 'shortAnswer' || !question.options?.length;
+              const isCorrect = !isShortAnswer && userAnswer?.isCorrect === true;
               const pts = typeof question.points === 'number' && question.points > 0 ? question.points : 1;
+              const hasAwardedPoints = typeof userAnswer?.awardedPoints === 'number' && Number.isFinite(userAnswer.awardedPoints);
 
               return (
                 <div key={qIndex} className="border rounded-lg p-4">
                   <div className="flex items-start gap-3 mb-3">
-                    {isCorrect ? (
+                    {isShortAnswer ? (
+                      hasAwardedPoints && (userAnswer?.awardedPoints ?? 0) > 0 ? (
+                        <CheckCircleIcon className="h-6 w-6 text-green-500 flex-shrink-0" />
+                      ) : (
+                        <span className="h-6 w-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+                          <PencilSquareIcon className="h-4 w-4" />
+                        </span>
+                      )
+                    ) : isCorrect ? (
                       <CheckCircleIcon className="h-6 w-6 text-green-500 flex-shrink-0" />
                     ) : (
                       <XCircleIcon className="h-6 w-6 text-red-500 flex-shrink-0" />
@@ -292,6 +319,19 @@ const TeacherQuizResultsPage = () => {
                           <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
                             {isShortAnswer ? 'Short Question' : 'MCQ'}
                           </span>
+                          {isShortAnswer && (
+                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                              hasAwardedPoints
+                                ? 'bg-green-100 text-green-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {hasAwardedPoints
+                                ? `Awarded: ${userAnswer!.awardedPoints}/${pts} ${pts === 1 ? 'pt' : 'pts'}`
+                                : hasFinalTeacherGrade
+                                  ? 'Teacher Graded'
+                                  : 'Manual Review'}
+                            </span>
+                          )}
                           <span className="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">
                             {pts} {pts === 1 ? 'pt' : 'pts'}
                           </span>
@@ -302,7 +342,7 @@ const TeacherQuizResultsPage = () => {
                   </div>
 
                   {isShortAnswer ? (
-                    <div className="ml-9 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+                    <div className="ml-9 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 whitespace-pre-wrap">
                       <span className="font-medium">Student response:</span>{' '}
                       {typeof userAnswer?.selectedAnswer === 'string' && userAnswer.selectedAnswer.trim()
                         ? userAnswer.selectedAnswer

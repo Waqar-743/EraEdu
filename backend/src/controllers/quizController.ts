@@ -172,10 +172,10 @@ export const getTeacherQuizDetails = asyncHandler(async (req: Request, res: Resp
 
 export const gradeSubmission = asyncHandler(async (req: Request, res: Response) => {
   const { submissionId } = req.params;
-  const { grade, feedback } = req.body;
+  const { grade, feedback, questionGrades } = req.body;
   const teacherId = req.user!._id.toString();
 
-  await quizService.gradeSubmission(submissionId, teacherId, grade, feedback);
+  await quizService.gradeSubmission(submissionId, teacherId, grade, feedback, questionGrades);
 
   res.status(200).json({
     success: true,

@@ -103,7 +103,7 @@ test('assigned course, enrollment, unpublished code exam, immutable attempt and 
     await db.query('UPDATE courses SET is_published=false WHERE id=$1', [course.id]);
     const questions = [
       { text: 'Fixture MCQ', questionType: 'multipleChoice', options: ['right','wrong'], correctAnswer: 0, timeLimit: 60, points: 5 },
-      { text: 'Fixture Short', questionType: 'shortAnswer', options: [], correctAnswer: -1, timeLimit: 90, points: 10 },
+      { text: 'Fixture Short', questionType: 'shortAnswer', options: [], correctAnswer: -1, answerText: 'expected', timeLimit: 90, points: 10 },
     ];
     await db.query(`INSERT INTO teacher_quizzes(id,teacher_id,course_id,title,questions,access_code,time_limit)
       VALUES ($1,$2,$3,'Original exam',$4,'1234',3)`, [id(20), id(2), course.id, JSON.stringify(questions)]);
@@ -114,12 +114,20 @@ test('assigned course, enrollment, unpublished code exam, immutable attempt and 
     assert.equal((await db.query('SELECT is_published FROM courses WHERE id=$1', [course.id])).rows[0].is_published, false);
     await db.query("UPDATE teacher_quizzes SET title='Edited exam',questions=$1 WHERE id=$2", [JSON.stringify([{ ...questions[0], correctAnswer: 1 }]), id(20)]);
     const questionId = `${id(20)}-q0`;
+    const shortQuestionId = `${id(20)}-q1`;
     await db.query("SELECT teacher_attempt_action($1,$2,'activate',$3)", [id(4), attempt.id, questionId]);
-    await db.query("SELECT teacher_attempt_action($1,$2,'answer',NULL,$3)", [id(4), attempt.id, JSON.stringify([{ questionId, selectedAnswer: 0 }])]);
+    await db.query("SELECT teacher_attempt_action($1,$2,'activate',$3)", [id(4), attempt.id, shortQuestionId]);
+    await db.query("SELECT teacher_attempt_action($1,$2,'answer',NULL,$3)", [id(4), attempt.id, JSON.stringify([
+      { questionId, selectedAnswer: 0 },
+      { questionId: shortQuestionId, selectedAnswer: 'expected' },
+    ])]);
     const completed = (await db.query("SELECT teacher_attempt_action($1,$2,'submit') AS result", [id(4), attempt.id])).rows[0].result;
     assert.equal(completed.score, 5);
     assert.equal(completed.max_score, 15);
     assert.equal(completed.total_questions, 2);
+    assert.equal(completed.answers[0].isCorrect, true);
+    assert.equal(completed.answers[1].selectedAnswer, 'expected');
+    assert.equal(completed.answers[1].isCorrect, null);
     assert.equal(completed.teacher_quiz_snapshot.title, 'Original exam');
     await db.query('SELECT admin_reassign_course($1,$2,$3,$4)', [id(1), course.id, id(3), id(10)]);
     assert.equal((await db.query('SELECT created_by FROM quiz_codes')).rows[0].created_by, id(3));
