@@ -31,6 +31,9 @@ interface TeacherStats {
   totalTopics: number;
   avgStudentScore: number | null;
   passRate: number | null;
+  avgMarks?: number | null;
+  avgMaxMarks?: number | null;
+  reviewedAttempts?: number;
   pendingReviews: number;
   activeEnrollments: number;
 }
@@ -38,6 +41,9 @@ interface TeacherStats {
 interface CoursePerformance {
   courseName: string;
   avgScore: number | null;
+  avgMarks?: number | null;
+  avgMaxMarks?: number | null;
+  completedAttempts?: number;
   completionRate: number;
   enrollments: number;
 }
@@ -350,20 +356,18 @@ const TeacherOverview = () => {
         />
         <StatCard
           icon={<Stroke d="M3 21h18 M6 17V9 M11 17V5 M16 17v-7 M21 17v-3" />}
-          label="Avg. Student Score"
-          value={stats.avgStudentScore == null ? 'Pending' : `${stats.avgStudentScore}%`}
+          label="Avg. Student Marks"
+          value={stats.avgMarks != null && stats.avgMaxMarks != null ? `${stats.avgMarks} / ${stats.avgMaxMarks}` : 'Pending'}
           color="primary"
-          trend={stats.avgStudentScore == null ? undefined : stats.avgStudentScore >= 70 ? 'up' : 'down'}
         />
         <StatCard
           icon={<Stroke d="m9 12 2 2 4-4 M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0z" />}
-          label="Pass Rate"
-          value={stats.passRate == null ? 'Pending' : `${stats.passRate}%`}
+          label="Pending Grading"
+          value={stats.pendingReviews || 0}
           color="primary"
-          trend={stats.passRate == null ? undefined : stats.passRate >= 60 ? 'up' : 'down'}
         />
       </section>
-      <p className="text-xs text-ink-500">Total Students counts each learner once across your assigned courses. Scores use completed multiple-choice exams and final teacher grades; 60% or higher passes. {stats.pendingReviews > 0 && `${stats.pendingReviews} submission(s) await a final grade.`}</p>
+      <p className="text-xs text-ink-500">Total Students counts each learner once across your assigned courses. Marks reflect manually graded teacher exams only. {stats.pendingReviews > 0 && `${stats.pendingReviews} submission(s) await grading.`}</p>
 
       {/* Charts — Asymmetrical */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -381,10 +385,10 @@ const TeacherOverview = () => {
               </div>
               <span className="hidden sm:inline-flex items-center gap-3 text-[11px] text-ink-500">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[var(--color-chart-primary-600)]" /> Avg Score
+                  <span className="h-2 w-2 rounded-full bg-[var(--color-chart-primary-600)]" /> Avg Marks
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[var(--color-chart-primary-800)]" /> Completion
+                  <span className="h-2 w-2 rounded-full bg-[var(--color-chart-primary-800)]" /> Submissions
                 </span>
               </span>
             </div>
@@ -392,7 +396,7 @@ const TeacherOverview = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={coursePerformance} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis type="number" domain={[0, 100]} stroke="rgb(var(--color-ink-500))" fontSize={11} />
+                  <XAxis type="number" stroke="rgb(var(--color-ink-500))" fontSize={11} />
                   <YAxis
                     type="category"
                     dataKey="courseName"
@@ -403,6 +407,13 @@ const TeacherOverview = () => {
                   />
                   <Tooltip
                     itemStyle={{ color: 'var(--color-text)' }}
+                    formatter={(value: any, name: any, payload: any) => {
+                      if (name === 'Avg Marks') {
+                        const max = payload?.payload?.avgMaxMarks;
+                        return [max ? `${value} / ${max} marks` : `${value} marks`, 'Avg Marks'];
+                      }
+                      return [`${value} submissions`, 'Submissions'];
+                    }}
                     contentStyle={{
                       backgroundColor: 'var(--color-surface)',
                       color: 'var(--color-text)',
@@ -412,8 +423,8 @@ const TeacherOverview = () => {
                       fontSize: 12,
                     }}
                   />
-                  <Bar dataKey="avgScore" fill="var(--color-chart-primary-600)" name="Avg Score %" radius={[0, 8, 8, 0]} />
-                  <Bar dataKey="completionRate" fill="var(--color-chart-primary-800)" name="Completion %" radius={[0, 8, 8, 0]} />
+                  <Bar dataKey="avgMarks" fill="var(--color-chart-primary-600)" name="Avg Marks" radius={[0, 8, 8, 0]} />
+                  <Bar dataKey="completedAttempts" fill="var(--color-chart-primary-800)" name="Submissions" radius={[0, 8, 8, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -25,11 +25,16 @@ interface Notification {
 
 interface StudentAnalytics {
   totalQuizzes: number;
+  reviewedAttempts?: number;
   avgScore: number | null;
   passRate: number | null;
+  avgMarks?: number | null;
+  avgMaxMarks?: number | null;
+  totalMarksObtained?: number;
+  totalMarksPossible?: number;
   pendingReviews: number;
   streakDays: number;
-  performanceData: { week: string; score: number }[];
+  performanceData: { week: string; marks?: number; maxMarks?: number; score: number }[];
 }
 
 const Stroke = ({ d, size = 18 }: { d: string; size?: number }) => (
@@ -115,9 +120,11 @@ const StudentOverview = () => {
     <button type="button" className="mt-3 underline focus-visible:ring-2" onClick={() => void fetchAnalytics()}>Retry</button>
   </div>;
 
+  const hasGradedMarks = analytics?.avgMarks != null && analytics?.avgMaxMarks != null;
+
   return (
     <div className="mx-auto max-w-7xl space-y-8">
-      {!!analytics?.pendingReviews && <p role="status" className="rounded bg-amber-50 p-3 text-amber-900">{analytics.pendingReviews} exam result(s) await a final teacher grade. Completed multiple-choice exams are included automatically.</p>}
+      {!!analytics?.pendingReviews && <p role="status" className="rounded bg-amber-50 p-3 text-amber-900">{analytics.pendingReviews} exam submission(s) are awaiting manual grading by your teacher.</p>}
       {/* HERO */}
       <section className="relative overflow-hidden rounded-[2rem] bg-primary-100/70 p-1.5 ring-1 ring-primary-200/70">
         <div
@@ -155,7 +162,7 @@ const StudentOverview = () => {
                 </div>
                 <span className="h-3 w-px bg-white/15" />
                 <span className="text-[12px] text-white/60">
-                  {analytics?.totalQuizzes || 0} exams completed
+                  {analytics?.totalQuizzes || 0} exams submitted
                 </span>
               </div>
             </div>
@@ -191,23 +198,21 @@ const StudentOverview = () => {
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           icon={<Stroke d="M9 11l3 3 7-7 M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10" />}
-          label="Exams Completed"
+          label="Exams Submitted"
           value={analytics?.totalQuizzes || 0}
           color="primary"
         />
         <StatCard
           icon={<Stroke d="M3 21h18 M6 17V9 M11 17V5 M16 17v-7 M21 17v-3" />}
-          label="Average Score"
-          value={analytics?.avgScore != null ? `${analytics.avgScore}%` : 'Not released'}
+          label="Average Marks"
+          value={hasGradedMarks ? `${analytics!.avgMarks} / ${analytics!.avgMaxMarks}` : 'Pending review'}
           color="primary"
-          trend={analytics?.avgScore == null ? undefined : analytics.avgScore >= 60 ? 'up' : 'down'}
         />
         <StatCard
           icon={<Stroke d="m9 12 2 2 4-4 M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0z" />}
-          label="Pass Rate"
-          value={analytics?.passRate == null ? 'Not released' : `${analytics.passRate}%`}
+          label="Total Marks Earned"
+          value={(analytics?.reviewedAttempts || 0) > 0 ? `${analytics?.totalMarksObtained ?? 0} / ${analytics?.totalMarksPossible ?? 0}` : 'Pending review'}
           color="primary"
-          trend={analytics?.passRate == null ? undefined : analytics.passRate >= 60 ? 'up' : 'down'}
         />
         <StatCard
           icon={<Stroke d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />}
@@ -226,7 +231,7 @@ const StudentOverview = () => {
               Trajectory
             </span>
             <h3 className="mt-1 font-display text-[20px] tracking-tightest text-ink-900">
-              Performance Trend
+              Marks Trend
             </h3>
             {analytics?.performanceData && analytics.performanceData.length > 0 ? (
               <div className="h-64 mt-4">
@@ -240,9 +245,13 @@ const StudentOverview = () => {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                     <XAxis dataKey="week" stroke="rgb(var(--color-ink-500))" fontSize={11} />
-                    <YAxis stroke="rgb(var(--color-ink-500))" fontSize={11} domain={[0, 100]} />
+                    <YAxis stroke="rgb(var(--color-ink-500))" fontSize={11} />
                     <Tooltip
                       itemStyle={{ color: 'var(--color-text)' }}
+                      formatter={(value: any, _name: any, payload: any) => {
+                        const max = payload?.payload?.maxMarks;
+                        return [max ? `${value} / ${max} marks` : `${value} marks`, 'Marks'];
+                      }}
                       contentStyle={{
                         backgroundColor: 'var(--color-surface)',
                         color: 'var(--color-text)',
@@ -254,7 +263,7 @@ const StudentOverview = () => {
                     />
                     <Line
                       type="monotone"
-                      dataKey="score"
+                      dataKey="marks"
                       stroke="url(#lineGrad)"
                       strokeWidth={2.5}
                       dot={{ fill: 'var(--color-chart-primary-600)', strokeWidth: 0, r: 4 }}

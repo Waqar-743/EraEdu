@@ -732,7 +732,11 @@ const QuizTakePage = () => {
       }
       await api.post(`/quizzes/${attemptId}/submit-all`, { answers: [] });
       completed = true;
-      toast.success(automatic ? 'Exam submitted because time expired.' : 'Exam submitted successfully!');
+      toast.success(
+        automatic
+          ? 'Time expired — your saved answers have been submitted for teacher grading.'
+          : 'Exam submitted successfully! Your teacher will grade your answers.',
+      );
       navigateToResults();
     } catch (error: any) {
       const message = apiErrorMessage(error, 'Failed to submit exam. Please try again or contact your teacher.');
@@ -763,7 +767,7 @@ const QuizTakePage = () => {
     // authoritative and an unanswered short answer must never prevent timeout.
     await flushShortAnswer(index);
     if (index === data.quiz.questions.length - 1) {
-      toast.error('Time is up for the last question. Submitting exam...', { duration: 3000 });
+      toast.error('Time is up for the last question. Submitting exam for teacher grading...', { duration: 3000 });
       await handleSubmitQuiz(true);
       return;
     }
@@ -771,11 +775,20 @@ const QuizTakePage = () => {
     setCurrentQuestionIndex(index + 1);
   }, [flushShortAnswer, handleSubmitQuiz, questionDeadlines]);
 
+  // Proactively flush typed short answers right before either timer reaches 0
+  // so work typed at the last second is safely stored before the deadline closes.
+  useEffect(() => {
+    if (submittingRef.current) return;
+    if ((timeLeft > 0 && timeLeft <= 2) || (overallTimeLeft !== null && overallTimeLeft > 0 && overallTimeLeft <= 2)) {
+      void flushShortAnswer(currentQuestionIndexRef.current);
+    }
+  }, [flushShortAnswer, overallTimeLeft, timeLeft]);
+
   useEffect(() => {
     if (!overallDeadlineAt || overallTimeLeft !== 0 || submittingRef.current) return;
     const deadline = Date.parse(overallDeadlineAt);
     if (!Number.isNaN(deadline) && deadline <= Date.now() + serverClockOffsetMs) {
-      toast.error('Exam time has ended. Submitting your saved answers...', { duration: 3000 });
+      toast.error('Exam time has ended. Submitting your saved answers for teacher grading...', { duration: 3000 });
       void handleSubmitQuiz(true);
     }
   }, [handleSubmitQuiz, overallDeadlineAt, overallTimeLeft, serverClockOffsetMs]);
@@ -806,7 +819,7 @@ const QuizTakePage = () => {
     if (shortAnswerSaveRef.current) clearTimeout(shortAnswerSaveRef.current);
     shortAnswerSaveRef.current = setTimeout(() => {
       void flushShortAnswer(questionIndex);
-    }, 500);
+    }, 300);
   };
 
   const moveToQuestion = useCallback(async (targetIndex: number) => {

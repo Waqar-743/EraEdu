@@ -28,10 +28,14 @@ interface AnalyticsData {
   totalAttempts: number;
   avgScore: number | null;
   passRate: number | null;
+  avgMarks?: number | null;
+  avgMaxMarks?: number | null;
+  totalMarksObtained?: number;
+  totalMarksPossible?: number;
   reviewedAttempts: number;
   pendingReviews: number;
   scoreDistribution: { range: string; count: number; color: string }[];
-  weeklyData: { date: string; attempts: number; avgScore: number | null }[];
+  weeklyData: { date: string; attempts: number; avgMarks?: number | null; avgMaxMarks?: number | null; avgScore: number | null }[];
   courseParticipation: {
     courseId: string;
     courseName: string;
@@ -41,9 +45,13 @@ interface AnalyticsData {
   }[];
 }
 
-// Score thresholds are semantic; their presentation belongs to the shared UI,
-// rather than colour strings supplied by the analytics response.
+// Performance tier fills belong to the shared UI, rather than color strings
+// supplied by the analytics response.
 const scoreBucketFill: Record<string, string> = {
+  'Needs Work': 'fill-red-500',
+  'Developing': 'fill-amber-500',
+  'Proficient': 'fill-[var(--color-chart-primary-600)]',
+  'Excellent': 'fill-[var(--color-chart-primary-800)]',
   '0-50': 'fill-red-500',
   '50-70': 'fill-amber-500',
   '70-85': 'fill-[var(--color-chart-primary-600)]',
@@ -92,15 +100,19 @@ const TeacherAnalytics = () => {
     analytics.totalAttempts > 0 ||
     (analytics.courseParticipation && analytics.courseParticipation.length > 0)
   );
+  const hasGradedMarks = analytics.avgMarks != null && analytics.avgMaxMarks != null;
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <header>
         <h1 className="text-2xl font-bold text-ink-900">Analytics Dashboard</h1>
-        <p className="text-sm text-ink-500 mt-1">Track student performance and engagement</p>
+        <p className="text-sm text-ink-500 mt-1">Track student marks, submissions, and course engagement</p>
         <p className="text-xs text-ink-500 mt-1">Total Students counts each learner once across your assigned courses.</p>
-        <p className="text-xs text-ink-500 mt-1">Average score and pass rate include completed multiple-choice exams and final teacher grades; 60% or higher passes. {analytics.pendingReviews > 0 && `${analytics.pendingReviews} submission(s) await a final grade.`}</p>
+        <p className="text-xs text-ink-500 mt-1">
+          Average marks are calculated strictly from manually graded submissions.{' '}
+          {analytics.pendingReviews > 0 && `${analytics.pendingReviews} submission(s) await grading.`}
+        </p>
       </header>
 
       {/* Stats Grid */}
@@ -113,23 +125,21 @@ const TeacherAnalytics = () => {
         />
         <StatCard
           icon={<AcademicCapIcon className="h-6 w-6" />}
-          label="Exam Attempts"
+          label="Exam Submissions"
           value={analytics?.totalAttempts || 0}
           color="primary"
         />
         <StatCard
           icon={<ChartBarIcon className="h-6 w-6" />}
-          label="Average Score"
-          value={analytics.avgScore == null ? 'Pending' : `${analytics.avgScore}%`}
+          label="Average Marks"
+          value={hasGradedMarks ? `${analytics.avgMarks} / ${analytics.avgMaxMarks}` : 'Pending'}
           color="primary"
-          trend={analytics.avgScore == null ? undefined : analytics.avgScore >= 60 ? 'up' : 'down'}
         />
         <StatCard
           icon={<ClockIcon className="h-6 w-6" />}
-          label="Pass Rate"
-          value={analytics.passRate == null ? 'Pending' : `${analytics.passRate}%`}
+          label="Graded Submissions"
+          value={`${analytics.reviewedAttempts} / ${analytics.totalAttempts}`}
           color="primary"
-          trend={analytics.passRate == null ? undefined : analytics.passRate >= 60 ? 'up' : 'down'}
         />
       </div>
 
@@ -138,24 +148,28 @@ const TeacherAnalytics = () => {
           <AcademicCapIcon className="h-16 w-16 mx-auto text-ink-300 mb-4" />
           <h3 className="text-lg font-medium text-ink-900 mb-2">No Exam Data Yet</h3>
           <p className="text-ink-500">
-            Create exams and have students take them to see analytics data here.
+            Create exams and have students submit them to see analytics data here.
           </p>
         </div>
       ) : (
         <>
           {/* Charts Row */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Weekly Performance Trend */}
+            {/* Weekly Marks Trend */}
             <div className="bg-white rounded-xl shadow-sm border border-ink-200 p-6">
-              <h3 className="text-lg font-semibold text-ink-900 mb-4">Weekly Performance</h3>
+              <h3 className="text-lg font-semibold text-ink-900 mb-4">Weekly Average Marks</h3>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={analytics?.weeklyData || []}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                     <XAxis dataKey="date" stroke="rgb(var(--color-ink-500))" fontSize={12} />
-                    <YAxis stroke="rgb(var(--color-ink-500))" fontSize={12} domain={[0, 100]} />
+                    <YAxis stroke="rgb(var(--color-ink-500))" fontSize={12} />
                     <Tooltip
                       itemStyle={{ color: 'var(--color-text)' }}
+                      formatter={(value: any, _name: any, payload: any) => {
+                        const max = payload?.payload?.avgMaxMarks;
+                        return [max ? `${value} / ${max} marks` : `${value} marks`, 'Avg Marks'];
+                      }}
                       contentStyle={{
                         backgroundColor: 'var(--color-surface)',
                         color: 'var(--color-text)',
@@ -165,11 +179,11 @@ const TeacherAnalytics = () => {
                     />
                     <Line
                       type="monotone"
-                      dataKey="avgScore"
+                      dataKey="avgMarks"
                       stroke="var(--color-chart-primary-600)"
                       strokeWidth={2}
                       dot={{ fill: 'var(--color-chart-primary-600)' }}
-                      name="Avg Score %"
+                      name="Avg Marks"
                     />
                     <Legend formatter={(value) => <span style={{ color: 'var(--color-text)' }}>{value}</span>} />
                   </LineChart>
@@ -177,9 +191,9 @@ const TeacherAnalytics = () => {
               </div>
             </div>
 
-            {/* Score Distribution */}
+            {/* Marks Tier Distribution */}
             <div className="bg-white rounded-xl shadow-sm border border-ink-200 p-6">
-              <h3 className="text-lg font-semibold text-ink-900 mb-4">Score Distribution</h3>
+              <h3 className="text-lg font-semibold text-ink-900 mb-4">Marks Performance Tiers</h3>
               <div className="h-72">
                 {(analytics?.scoreDistribution || []).length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -193,17 +207,17 @@ const TeacherAnalytics = () => {
                         stroke="rgb(var(--color-ink-500))"
                         fontSize={12}
                         tick={{ fill: 'var(--color-text)' }}
-                        label={{ value: 'Score Range', position: 'insideBottom', offset: -10, fill: 'rgb(var(--color-ink-500))', fontSize: 12 }}
+                        label={{ value: 'Performance Tier', position: 'insideBottom', offset: -10, fill: 'rgb(var(--color-ink-500))', fontSize: 12 }}
                       />
                       <YAxis
                         stroke="rgb(var(--color-ink-500))"
                         fontSize={12}
                         allowDecimals={false}
-                        label={{ value: 'Students', angle: -90, position: 'insideLeft', fill: 'rgb(var(--color-ink-500))', fontSize: 12 }}
+                        label={{ value: 'Submissions', angle: -90, position: 'insideLeft', fill: 'rgb(var(--color-ink-500))', fontSize: 12 }}
                       />
                       <Tooltip
                         itemStyle={{ color: 'var(--color-text)' }}
-                        formatter={(value: any) => [`${value} student${value !== 1 ? 's' : ''}`, 'Count']}
+                        formatter={(value: any) => [`${value} submission${value !== 1 ? 's' : ''}`, 'Count']}
                         contentStyle={{
                           backgroundColor: 'var(--color-surface)',
                           color: 'var(--color-text)',
@@ -212,7 +226,7 @@ const TeacherAnalytics = () => {
                           boxShadow: '0 4px 6px -1px rgb(var(--color-ink-900) / 0.1)',
                         }}
                       />
-                      <Bar dataKey="count" name="Students" radius={[6, 6, 0, 0]}>
+                      <Bar dataKey="count" name="Submissions" radius={[6, 6, 0, 0]}>
                         {(analytics?.scoreDistribution || []).map((entry, index) => (
                           <Cell key={`cell-${index}`} className={scoreBucketFill[entry.range] || 'fill-[var(--color-chart-primary-600)]'} />
                         ))}
@@ -221,7 +235,7 @@ const TeacherAnalytics = () => {
                   </ResponsiveContainer>
                 ) : (
                   <div className="flex items-center justify-center h-full text-ink-400">
-                    <p>No score data available yet</p>
+                    <p>No graded marks data available yet</p>
                   </div>
                 )}
               </div>
@@ -230,13 +244,13 @@ const TeacherAnalytics = () => {
 
           {/* Quiz Attempts by Week */}
           <div className="bg-white rounded-xl shadow-sm border border-ink-200 p-6">
-            <h3 className="text-lg font-semibold text-ink-900 mb-4">Weekly Exam Attempts</h3>
+            <h3 className="text-lg font-semibold text-ink-900 mb-4">Weekly Exam Submissions</h3>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics?.weeklyData || []}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
                   <XAxis dataKey="date" stroke="rgb(var(--color-ink-500))" fontSize={12} />
-                  <YAxis stroke="rgb(var(--color-ink-500))" fontSize={12} />
+                  <YAxis stroke="rgb(var(--color-ink-500))" fontSize={12} allowDecimals={false} />
                   <Tooltip
                     itemStyle={{ color: 'var(--color-text)' }}
                     contentStyle={{
@@ -246,28 +260,28 @@ const TeacherAnalytics = () => {
                       borderRadius: '8px',
                     }}
                   />
-                  <Bar dataKey="attempts" fill="var(--color-chart-primary-600)" name="Attempts" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="attempts" fill="var(--color-chart-primary-600)" name="Submissions" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Course Participation (Straight Chart) */}
+          {/* Course Participation (Student counts, no percentages) */}
           <div className="bg-white rounded-xl shadow-sm border border-ink-200 p-6">
-            <h3 className="text-lg font-semibold text-ink-900 mb-4">Course Participation (%)</h3>
+            <h3 className="text-lg font-semibold text-ink-900 mb-4">Course Participation (Students)</h3>
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics?.courseParticipation || []} layout="vertical" margin={{ left: 20, right: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis type="number" stroke="rgb(var(--color-ink-500))" fontSize={12} domain={[0, 100]} />
+                  <XAxis type="number" stroke="rgb(var(--color-ink-500))" fontSize={12} allowDecimals={false} />
                   <YAxis type="category" dataKey="courseName" stroke="rgb(var(--color-ink-500))" fontSize={12} width={140} />
                   <Tooltip
                     itemStyle={{ color: 'var(--color-text)' }}
                     formatter={(value: any, _name: any, payload: any) => {
                       const course = payload?.payload;
                       return [
-                        `${value}% ( ${course?.attemptedStudents || 0} / ${course?.enrolledStudents || 0} students )`,
-                        'Participation'
+                        `${value} / ${course?.enrolledStudents || 0} students submitted`,
+                        'Participation',
                       ];
                     }}
                     contentStyle={{
@@ -277,7 +291,7 @@ const TeacherAnalytics = () => {
                       borderRadius: '8px',
                     }}
                   />
-                  <Bar dataKey="participationPercentage" fill="var(--color-chart-primary-600)" radius={[0, 6, 6, 0]} />
+                  <Bar dataKey="attemptedStudents" name="Participating Students" fill="var(--color-chart-primary-600)" radius={[0, 6, 6, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -286,12 +300,14 @@ const TeacherAnalytics = () => {
           {/* Summary Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-gradient-to-br from-primary-700 to-primary-800 rounded-xl p-6 text-white">
-              <h4 className="text-lg font-semibold mb-2">Pass Rate</h4>
-              <p className="text-4xl font-bold">{analytics.passRate == null ? 'Pending' : `${analytics.passRate}%`}</p>
+              <h4 className="text-lg font-semibold mb-2">Average Marks</h4>
+              <p className="text-4xl font-bold">
+                {hasGradedMarks ? `${analytics.avgMarks} / ${analytics.avgMaxMarks}` : 'Pending'}
+              </p>
               <p className="text-white/90 mt-2">
-                {analytics.passRate == null ? 'Publish grades to see the pass rate.' : analytics.passRate >= 70
-                  ? 'Great job! Students are performing well.'
-                  : 'Consider reviewing difficult topics.'}
+                {hasGradedMarks
+                  ? `${analytics.reviewedAttempts} submission${analytics.reviewedAttempts === 1 ? '' : 's'} graded so far.`
+                  : 'Grade submissions to see average marks.'}
               </p>
             </div>
             <div className="bg-gradient-to-br from-primary-700 to-primary-800 rounded-xl p-6 text-white">
@@ -300,9 +316,9 @@ const TeacherAnalytics = () => {
               <p className="text-white/90 mt-2">Exams created and available</p>
             </div>
             <div className="bg-gradient-to-br from-primary-700 to-primary-800 rounded-xl p-6 text-white">
-              <h4 className="text-lg font-semibold mb-2">Engagement</h4>
-              <p className="text-4xl font-bold">{analytics?.totalAttempts || 0}</p>
-              <p className="text-white/90 mt-2">Total exam attempts by students</p>
+              <h4 className="text-lg font-semibold mb-2">Pending Grading</h4>
+              <p className="text-4xl font-bold">{analytics?.pendingReviews || 0}</p>
+              <p className="text-white/90 mt-2">Submissions waiting for teacher marks</p>
             </div>
           </div>
         </>

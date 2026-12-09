@@ -62,8 +62,10 @@ const db: Record<string, any[]> = {
       quiz_id: 'quiz-ai-1',
       user_id: 'student-1',
       status: 'completed',
-      score: 9,
+      score: 0,
       max_score: 10,
+      total_questions: 5,
+      teacher_marks: null,
       teacher_grade: null,
       completed_at: '2026-11-20T10:00:00.000Z',
     },
@@ -74,6 +76,8 @@ const db: Record<string, any[]> = {
       status: 'completed',
       score: 0,
       max_score: 10,
+      total_questions: 5,
+      teacher_marks: 8.5,
       teacher_grade: 85,
       completed_at: '2026-11-21T10:00:00.000Z',
     },
@@ -82,8 +86,10 @@ const db: Record<string, any[]> = {
       quiz_id: 'quiz-db-1',
       user_id: 'student-1',
       status: 'completed',
-      score: 7,
+      score: 0,
       max_score: 10,
+      total_questions: 4,
+      teacher_marks: null,
       teacher_grade: null,
       completed_at: '2026-11-22T10:00:00.000Z',
     },
@@ -147,7 +153,7 @@ describe('per-course marks export', () => {
     expect(res.status).toBe(403);
   });
 
-  it('exports only the selected course in CSV format without mixing other courses', async () => {
+  it('exports only the selected course in CSV format without mixing other courses or percentages', async () => {
     const res = await request(app)
       .get('/api/analytics/teacher/export-marks?courseId=course-ai&format=csv')
       .set('Authorization', token('teacher-1'));
@@ -157,8 +163,9 @@ describe('per-course marks export', () => {
     expect(res.headers['content-disposition']).toMatch(/ai_theory_marks_\d{4}-\d{2}-\d{2}\.csv/);
     expect(res.headers['x-export-row-count']).toBe('2');
 
-    expect(res.text).toContain('1,Ayesha Khan,ayesha@eraedu.test,AI Theory,AI Midterm,,9,N/A,9,10,90,Auto-Graded,0,2026-11-20 10:00,');
-    expect(res.text).toContain('2,Bilal Ahmed,bilal@eraedu.test,AI Theory,AI Midterm,,0,N/A,8.5,10,85,Graded,0,2026-11-21 10:00,');
+    expect(res.text).toContain('1,Ayesha Khan,ayesha@eraedu.test,AI Theory,AI Midterm,,5,Pending,10,Pending Review,0,2026-11-20 10:00,');
+    expect(res.text).toContain('2,Bilal Ahmed,bilal@eraedu.test,AI Theory,AI Midterm,,5,8.5,10,Graded,0,2026-11-21 10:00,');
+    expect(res.text).not.toContain('Percentage');
     expect(res.text).not.toContain('Database Systems');
     expect(res.text).not.toContain('SQL Quiz 1');
   });
@@ -192,7 +199,8 @@ describe('per-course marks export', () => {
     expect(sheetXml).toContain('Ayesha Khan');
     expect(sheetXml).toContain('Bilal Ahmed');
     expect(sheetXml).toContain('AI Midterm');
-    expect(sheetXml).toContain('<v>85</v>');
+    expect(sheetXml).toContain('<v>8.5</v>');
+    expect(sheetXml).not.toContain('Percentage');
     expect(sheetXml).not.toContain('Database Systems');
     expect(sheetXml).not.toContain('SQL Quiz 1');
   });

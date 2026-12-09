@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { CheckCircleIcon, XCircleIcon, TrophyIcon, ArrowLeftIcon } from '@heroicons/react/24/solid';
+import { CheckCircleIcon, TrophyIcon, ArrowLeftIcon } from '@heroicons/react/24/solid';
 import { ClockIcon, ExclamationTriangleIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { PostQuizFeedbackModal } from '../../components/shared';
 
@@ -34,14 +34,10 @@ const detailsText = (details: unknown) => {
 interface AttemptResult {
   id: string;
   score?: number;
+  obtainedMarks?: number | null;
+  teacherMarks?: number | null;
   maxScore?: number;
-  percentage?: number;
-  hasShortAnswers?: boolean;
-  mcqScore?: number;
-  mcqMaxScore?: number;
-  shortAnswerCount?: number;
-  shortAnswerMaxScore?: number;
-  shortAnswerScore?: number | null;
+  totalQuestions?: number;
   status: string;
   startedAt: string;
   completedAt: string;
@@ -53,16 +49,18 @@ interface AttemptResult {
     awardedPoints?: number | null;
     manuallyGraded?: boolean;
   }[];
-  violations: Violation[];
+  violations?: Violation[];
   reviewPending?: boolean;
   reviewStatus?: 'pending' | 'reviewed';
+  autoSubmitted?: boolean;
+  submissionReason?: string | null;
   quiz: {
     title: string;
     description: string;
     questions: {
       text: string;
       options: string[];
-      correctAnswer: number;
+      correctAnswer?: number;
       explanation?: string;
       questionType?: 'multipleChoice' | 'shortAnswer';
       points?: number;
@@ -132,13 +130,14 @@ const TeacherQuizResultsPage = () => {
   }
 
   const isPendingReview = result.reviewStatus === 'pending' || !!result.reviewPending;
-  const hasFinalTeacherGrade = typeof result.teacherGrade === 'number' && Number.isFinite(result.teacherGrade);
-  const percentage = hasFinalTeacherGrade ? result.teacherGrade! : (result.percentage ?? 0);
-  const isPassing = percentage >= 60;
   const maxScore = result.maxScore ?? 0;
-  const displayedPoints = result.hasShortAnswers && hasFinalTeacherGrade && result.shortAnswerScore == null && maxScore > 0
-    ? Math.round((result.teacherGrade! / 100) * maxScore * 100) / 100
-    : (result.score ?? 0);
+  const obtainedMarks = typeof result.obtainedMarks === 'number' && Number.isFinite(result.obtainedMarks)
+    ? result.obtainedMarks
+    : typeof result.teacherMarks === 'number' && Number.isFinite(result.teacherMarks)
+      ? result.teacherMarks
+      : (result.score ?? 0);
+  const totalQuestions = result.totalQuestions ?? result.quiz?.questions?.length ?? 0;
+  const showViolations = Array.isArray(result.violations);
 
   if (isPendingReview) {
     return (
@@ -151,9 +150,8 @@ const TeacherQuizResultsPage = () => {
             </div>
             <h1 className="text-2xl font-bold text-ink-900 mb-2">Submission Received</h1>
             <p className="text-ink-600 mb-6">
-              Your exam has been submitted and sent to your teacher for review.
-              Completed multiple-choice exams already count toward your dashboard scores.
-              Written-answer grades and question-by-question feedback appear after teacher review.
+              Your exam has been submitted and sent to your teacher for manual grading.
+              No questions are auto-graded — your total marks and question-by-question marks will appear here once your teacher finishes grading.
             </p>
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-left mb-6">
               <p className="text-sm text-amber-800">
@@ -163,6 +161,11 @@ const TeacherQuizResultsPage = () => {
                 <span className="font-medium">Submitted at:</span>{' '}
                 {result.completedAt ? new Date(result.completedAt).toLocaleString() : 'N/A'}
               </p>
+              {result.autoSubmitted && (
+                <p className="text-sm text-amber-800 mt-1">
+                  <span className="font-medium">Submission note:</span> Automatically submitted when the exam timer ended; your saved answers were preserved for your teacher to grade.
+                </p>
+              )}
             </div>
             <div className="flex justify-center gap-4">
               <button
@@ -189,122 +192,118 @@ const TeacherQuizResultsPage = () => {
     <div className="min-h-screen theme-page-background py-8 px-4">
       <PostQuizFeedbackModal attemptId={attemptId} />
       <div className="max-w-3xl mx-auto">
-        {/* Success Banner */}
-        <div className={`rounded-2xl p-8 text-center mb-6 ${isPassing ? 'bg-primary-700' : 'bg-orange-700'} text-white`}>
+        {/* Graded Banner (No percentages) */}
+        <div className="rounded-2xl p-8 text-center mb-6 bg-primary-700 text-white">
           <div className="inline-flex items-center justify-center h-20 w-20 rounded-full bg-white/20 mb-4">
             <TrophyIcon className="h-10 w-10" />
           </div>
-          <h1 className="text-3xl font-bold mb-2">
-            {isPassing ? 'Congratulations!' : 'Exam Completed!'}
-          </h1>
-          <p className="text-white/90">
-            {isPassing 
-              ? 'You passed the exam successfully!'
-              : 'Keep practicing to improve your score!'}
+          <h1 className="text-3xl font-bold mb-2">Exam Graded</h1>
+          <p className="text-white/90 text-lg font-medium">
+            Total Marks: {obtainedMarks} / {maxScore}
           </p>
         </div>
 
-        {/* Score Card */}
+        {/* Marks Card */}
         <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
-          <h2 className="text-xl font-semibold text-ink-900 mb-4">{result.quiz.title}</h2>
-          <p className="mb-4 text-sm text-ink-600">Student: {result.studentName || 'Unknown student'}{result.studentEmail ? ` (${result.studentEmail})` : ''} · Assessment: {result.quiz.title}</p>
-          
-          <div className="grid grid-cols-4 gap-4 mb-6">
-            <div className="text-center p-4 bg-primary-50 rounded-lg">
-              <p className="text-4xl font-bold text-primary-600">{percentage}%</p>
-              <p className="text-sm text-ink-500">{hasFinalTeacherGrade ? 'Final Grade' : 'Score'}</p>
-            </div>
+          <h2 className="text-xl font-semibold text-ink-900 mb-2">{result.quiz.title}</h2>
+          {result.studentName && (
+            <p className="mb-4 text-sm text-ink-600">
+              Student: {result.studentName}{result.studentEmail ? ` (${result.studentEmail})` : ''} · Assessment: {result.quiz.title}
+            </p>
+          )}
+
+          <div className={`grid gap-4 mb-6 ${showViolations ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'}`}>
             <div className="text-center p-4 bg-green-50 rounded-lg">
-              <p className="text-4xl font-bold text-green-600">{displayedPoints}/{maxScore}</p>
-              <p className="text-sm text-ink-500">Points</p>
-            </div>
-            <div className={`text-center p-4 rounded-lg ${
-              result.violations?.length > 0 ? 'bg-red-50' : 'bg-ink-50'
-            }`}>
-              <p className={`text-4xl font-bold ${
-                result.violations?.length > 0 ? 'text-red-600' : 'text-ink-400'
-              }`}>{result.violations?.length || 0}</p>
-              <p className="text-sm text-ink-500">Violations</p>
+              <p className="text-3xl font-bold text-green-700">{obtainedMarks} / {maxScore}</p>
+              <p className="text-sm text-ink-600">Total Marks</p>
             </div>
             <div className="text-center p-4 bg-primary-50 rounded-lg">
+              <p className="text-3xl font-bold text-primary-700">{totalQuestions}</p>
+              <p className="text-sm text-ink-600">Questions</p>
+            </div>
+            {showViolations && (
+              <div className={`text-center p-4 rounded-lg ${
+                (result.violations?.length || 0) > 0 ? 'bg-red-50' : 'bg-ink-50'
+              }`}>
+                <p className={`text-3xl font-bold ${
+                  (result.violations?.length || 0) > 0 ? 'text-red-600' : 'text-ink-400'
+                }`}>{result.violations?.length || 0}</p>
+                <p className="text-sm text-ink-500">Violations</p>
+              </div>
+            )}
+            <div className="text-center p-4 bg-ink-50 rounded-lg">
               <div className="flex items-center justify-center gap-1">
                 <ClockIcon className="h-6 w-6 text-primary-600" />
               </div>
-              <p className="text-sm text-ink-500 mt-1">
-                {result.completedAt ? new Date(result.completedAt).toLocaleTimeString() : 'N/A'}
+              <p className="text-sm font-medium text-ink-700 mt-1">
+                {result.completedAt ? new Date(result.completedAt).toLocaleString() : 'N/A'}
               </p>
+              <p className="text-xs text-ink-500">Submitted</p>
             </div>
           </div>
 
-          {/* Violations Section */}
-          {result.violations && result.violations.length > 0 ? (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-              <h3 className="font-medium text-red-800 mb-3 flex items-center gap-2">
-                <ExclamationTriangleIcon className="h-5 w-5" />
-                Rule Violations ({result.violations.length})
-              </h3>
-              <div className="space-y-2 max-h-40 overflow-y-auto">
-                {result.violations.map((v, i) => (
-                  <div key={i} className="bg-white p-3 rounded text-sm">
-                    <span className={`px-2 py-1 text-xs font-medium rounded ${
-                      v.type === 'tab_switch' ? 'bg-orange-100 text-orange-700' :
-                      v.type === 'copy_attempt' ? 'bg-red-100 text-red-700' :
-                      v.type === 'paste_attempt' ? 'bg-amber-100 text-amber-800' :
-                      'bg-ink-100 text-ink-700'
-                    }`}>
-                      {eventLabel(v)}
-                    </span>
-                    <span className="text-xs text-ink-500">{new Date(v.timestamp).toLocaleString()} · {v.severity || 'low'} · {v.detectionMethod || v.detection_method || 'unknown'}</span>
-                    <p className="mt-1 text-xs text-ink-600">{detailsText(v.details)}</p>
-                    {Boolean(v.details) && <details className="mt-1 text-xs text-ink-500"><summary className="cursor-pointer">Technical event data</summary><pre className="mt-1 whitespace-pre-wrap break-words">{typeof v.details === 'string' ? v.details : JSON.stringify(v.details, null, 2)}</pre></details>}
-                  </div>
-                ))}
+          {/* Violations Section (Teachers/Admins only) */}
+          {showViolations && (
+            result.violations && result.violations.length > 0 ? (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+                <h3 className="font-medium text-red-800 mb-3 flex items-center gap-2">
+                  <ExclamationTriangleIcon className="h-5 w-5" />
+                  Rule Violations ({result.violations.length})
+                </h3>
+                <div className="space-y-2 max-h-40 overflow-y-auto">
+                  {result.violations.map((v, i) => (
+                    <div key={i} className="bg-white p-3 rounded text-sm">
+                      <span className={`px-2 py-1 text-xs font-medium rounded ${
+                        v.type === 'tab_switch' ? 'bg-orange-100 text-orange-700' :
+                        v.type === 'copy_attempt' ? 'bg-red-100 text-red-700' :
+                        v.type === 'paste_attempt' ? 'bg-amber-100 text-amber-800' :
+                        'bg-ink-100 text-ink-700'
+                      }`}>
+                        {eventLabel(v)}
+                      </span>
+                      <span className="text-xs text-ink-500 ml-2">{new Date(v.timestamp).toLocaleString()} · {v.severity || 'low'} · {v.detectionMethod || v.detection_method || 'unknown'}</span>
+                      <p className="mt-1 text-xs text-ink-600">{detailsText(v.details)}</p>
+                      {Boolean(v.details) && <details className="mt-1 text-xs text-ink-500"><summary className="cursor-pointer">Technical event data</summary><pre className="mt-1 whitespace-pre-wrap break-words">{typeof v.details === 'string' ? v.details : JSON.stringify(v.details, null, 2)}</pre></details>}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : <div className="mb-6 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">No monitoring events were recorded for this attempt.</div>}
+            ) : <div className="mb-6 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">No monitoring events were recorded for this attempt.</div>
+          )}
 
           {/* Teacher Feedback */}
           {result.teacherFeedback && (
             <div className="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-6">
               <h3 className="font-medium text-primary-900 mb-2">Teacher Feedback</h3>
-              <p className="text-primary-800">{result.teacherFeedback}</p>
-              {result.teacherGrade !== undefined && (
-                <p className="mt-2 text-sm text-primary-700">
-                  Grade: <span className="font-bold">{result.teacherGrade}%</span>
-                </p>
-              )}
+              <p className="text-primary-800 whitespace-pre-wrap">{result.teacherFeedback}</p>
+              <p className="mt-2 text-sm text-primary-700">
+                Total Marks Assigned: <span className="font-bold">{obtainedMarks} / {maxScore}</span>
+              </p>
             </div>
           )}
 
-          {/* Question Review */}
-          <h3 className="text-lg font-semibold text-ink-900 mb-4">Question Review</h3>
+          {/* Question-by-Question Marks Breakdown */}
+          <h3 className="text-lg font-semibold text-ink-900 mb-4">Question-by-Question Marks</h3>
           <div className="space-y-4">
             {result.quiz.questions.map((question, qIndex) => {
               const userAnswer = result.answers.find(
-                a => a.questionId === `${result.id.split('-')[0]}-q${qIndex}` || 
+                a => a.questionId === `${result.id.split('-')[0]}-q${qIndex}` ||
                      a.questionId.endsWith(`-q${qIndex}`)
               );
               const selectedIndex = typeof userAnswer?.selectedAnswer === 'number' ? userAnswer.selectedAnswer : -1;
               const isShortAnswer = question.questionType === 'shortAnswer' || !question.options?.length;
-              const isCorrect = !isShortAnswer && userAnswer?.isCorrect === true;
               const pts = typeof question.points === 'number' && question.points > 0 ? question.points : 1;
               const hasAwardedPoints = typeof userAnswer?.awardedPoints === 'number' && Number.isFinite(userAnswer.awardedPoints);
 
               return (
-                <div key={qIndex} className="border rounded-lg p-4">
+                <div key={qIndex} className="border border-ink-200 rounded-lg p-4">
                   <div className="flex items-start gap-3 mb-3">
-                    {isShortAnswer ? (
-                      hasAwardedPoints && (userAnswer?.awardedPoints ?? 0) > 0 ? (
-                        <CheckCircleIcon className="h-6 w-6 text-green-500 flex-shrink-0" />
-                      ) : (
-                        <span className="h-6 w-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
-                          <PencilSquareIcon className="h-4 w-4" />
-                        </span>
-                      )
-                    ) : isCorrect ? (
-                      <CheckCircleIcon className="h-6 w-6 text-green-500 flex-shrink-0" />
+                    {hasAwardedPoints ? (
+                      <CheckCircleIcon className="h-6 w-6 text-green-600 flex-shrink-0" />
                     ) : (
-                      <XCircleIcon className="h-6 w-6 text-red-500 flex-shrink-0" />
+                      <span className="h-6 w-6 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center flex-shrink-0">
+                        <PencilSquareIcon className="h-4 w-4" />
+                      </span>
                     )}
                     <div className="flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -313,21 +312,14 @@ const TeacherQuizResultsPage = () => {
                           <span className="inline-flex items-center rounded-full bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-700">
                             {isShortAnswer ? 'Short Question' : 'MCQ'}
                           </span>
-                          {isShortAnswer && (
-                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                              hasAwardedPoints
-                                ? 'bg-green-100 text-green-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {hasAwardedPoints
-                                ? `Awarded: ${userAnswer!.awardedPoints}/${pts} ${pts === 1 ? 'pt' : 'pts'}`
-                                : hasFinalTeacherGrade
-                                  ? 'Teacher Graded'
-                                  : 'Manual Review'}
-                            </span>
-                          )}
-                          <span className="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">
-                            {pts} {pts === 1 ? 'pt' : 'pts'}
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            hasAwardedPoints
+                              ? 'bg-green-100 text-green-800'
+                              : 'bg-primary-50 text-primary-700'
+                          }`}>
+                            {hasAwardedPoints
+                              ? `Marks: ${userAnswer!.awardedPoints} / ${pts}`
+                              : `Max: ${pts} ${pts === 1 ? 'mark' : 'marks'}`}
                           </span>
                         </div>
                       </div>
@@ -337,34 +329,39 @@ const TeacherQuizResultsPage = () => {
 
                   {isShortAnswer ? (
                     <div className="ml-9 rounded-lg bg-ink-50 p-3 text-sm text-ink-700 whitespace-pre-wrap">
-                      <span className="font-medium">Student response:</span>{' '}
+                      <span className="font-medium text-ink-900">Your answer:</span>{' '}
                       {typeof userAnswer?.selectedAnswer === 'string' && userAnswer.selectedAnswer.trim()
                         ? userAnswer.selectedAnswer
-                        : 'No response'}
+                        : 'No response submitted'}
                     </div>
                   ) : (
                     <div className="ml-9 space-y-2">
-                    {question.options.map((option, oIndex) => (
-                      <div
-                        key={oIndex}
-                        className={`p-2 rounded-lg text-sm ${
-                          oIndex === question.correctAnswer
-                            ? 'bg-green-100 text-green-800 border border-green-300'
-                            : oIndex === selectedIndex && !isCorrect
-                            ? 'bg-red-100 text-red-800 border border-red-300'
-                            : 'bg-ink-50 text-ink-600'
-                        }`}
-                      >
-                        <span className="font-medium mr-2">{String.fromCharCode(65 + oIndex)}.</span>
-                        {option}
-                        {oIndex === question.correctAnswer && (
-                          <span className="ml-2 text-green-600">(Correct)</span>
-                        )}
-                        {oIndex === selectedIndex && oIndex !== question.correctAnswer && (
-                          <span className="ml-2 text-red-600">(Your answer)</span>
-                        )}
-                      </div>
-                    ))}
+                      {selectedIndex === -1 && (
+                        <p className="text-xs italic text-ink-500">No option selected</p>
+                      )}
+                      {question.options.map((option, oIndex) => {
+                        const isSelected = oIndex === selectedIndex;
+                        return (
+                          <div
+                            key={oIndex}
+                            className={`p-2.5 rounded-lg text-sm flex items-center justify-between gap-2 border ${
+                              isSelected
+                                ? 'bg-primary-50 text-ink-900 border-primary-300 font-medium'
+                                : 'bg-ink-50 text-ink-600 border-transparent'
+                            }`}
+                          >
+                            <span>
+                              <span className="font-medium mr-2">{String.fromCharCode(65 + oIndex)}.</span>
+                              {option}
+                            </span>
+                            {isSelected && (
+                              <span className="rounded-full bg-primary-700 px-2 py-0.5 text-xs font-semibold text-white">
+                                Your Answer
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 

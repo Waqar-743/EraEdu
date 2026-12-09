@@ -2,9 +2,11 @@ import { supabase } from '../config/supabase';
 import { buildXlsxWorkbookFromSheets, type XlsxCellValue } from '../utils/xlsxBuilder';
 import {
   answersForReview,
+  finalizeExpiredTeacherAttempts,
   isShortAnswerQuizQuestion,
+  questionPoints,
+  resolveAttemptMarks,
   reviewQuizForAttempt,
-  summarizeAttemptScoring,
   totalQuestionPoints,
 } from './quizService';
 
@@ -15,12 +17,11 @@ export interface MarkRow {
   courseTitle: string;
   quizTitle: string;
   accessCode: string;
-  mcqMarks: number | string;
-  shortQuestionMarks: number | string;
-  marksObtained: number;
+  totalQuestions: number;
+  questionMarks: Array<number | string>;
+  marksObtained: number | string;
   totalMarks: number;
-  percentage: number;
-  gradingStatus: 'Graded' | 'Auto-Graded' | 'Pending Review';
+  gradingStatus: 'Graded' | 'Pending Review';
   violations: number;
   submittedAt: string;
   teacherFeedback: string;
@@ -44,27 +45,31 @@ export interface MarksExportResult {
   courseTitle: string;
   quizId?: string;
   courseId?: string | null;
+  questionHeaders: string[];
   summary: MarksExportSummary;
   rows: MarkRow[];
 }
 
-export const EXPORT_HEADERS = [
+export const EXPORT_HEADERS_PREFIX = [
   'Sr. No.',
   'Student Name',
   'Student Email',
   'Course',
   'Quiz Title',
   'Access Code',
-  'MCQ Marks',
-  'Short Question Marks',
+  'Total Questions',
+];
+
+export const EXPORT_HEADERS_SUFFIX = [
   'Marks Obtained',
   'Total Marks',
-  'Percentage (%)',
   'Grading Status',
   'Violations',
   'Submitted At',
   'Teacher Feedback',
 ];
+
+export const EXPORT_HEADERS = [...EXPORT_HEADERS_PREFIX, ...EXPORT_HEADERS_SUFFIX];
 
 function exportError(message: string, statusCode: number): Error {
   return Object.assign(new Error(message), { statusCode });
@@ -89,11 +94,17 @@ function formatSubmittedTimestamp(value: unknown): string {
 async function buildRowsForQuizzes(
   quizzes: any[],
   courseTitleById: Map<string, string>,
+  includePerQuestionColumns: boolean,
+  quizQuestionCount: number,
 ): Promise<MarkRow[]> {
   if (!quizzes.length) return [];
 
   const quizIds = quizzes.map((q) => q.id);
   const quizMap = new Map(quizzes.map((q) => [q.id, q]));
+
+  // Auto-submit any expired in-progress attempts (without auto-grading) so
+  // students who timed out are included in the downloaded mark sheet.
+  await finalizeExpiredTeacherAttempts({ quizIds });
 
   const { data: attempts, error: attemptsError } = await supabase
     .from('quiz_attempts')
@@ -141,46 +152,24 @@ async function buildRowsForQuizzes(
     const reviewQuiz = reviewQuizForAttempt(attempt, liveQuiz);
     const questions = Array.isArray(reviewQuiz?.questions) ? reviewQuiz.questions : [];
     const reviewAnswers = reviewQuiz ? answersForReview(attempt, reviewQuiz) : [];
-    const scoring = summarizeAttemptScoring(questions, reviewAnswers, attempt);
+    const resolved = resolveAttemptMarks(attempt, questions, reviewAnswers);
 
-    const totalMarks = Number(attempt.max_score) || scoring.totalMaxScore || 0;
-    const hasTeacherGrade = typeof attempt.teacher_grade === 'number' && Number.isFinite(attempt.teacher_grade);
-
-    let marksObtained: number;
-    let percentage: number;
-    let shortQuestionMarks: number | string;
-    let gradingStatus: MarkRow['gradingStatus'];
-
-    if (hasTeacherGrade) {
-      percentage = Math.round(attempt.teacher_grade * 10) / 10;
-      if (scoring.hasShortAnswers && scoring.shortAnswerScore !== null) {
-        marksObtained = Math.round((scoring.mcqScore + scoring.shortAnswerScore) * 100) / 100;
-        shortQuestionMarks = scoring.shortAnswerScore;
-      } else {
-        marksObtained = totalMarks > 0
-          ? Math.round((attempt.teacher_grade / 100) * totalMarks * 100) / 100
-          : percentage;
-        shortQuestionMarks = scoring.hasShortAnswers
-          ? Math.max(0, Math.round((marksObtained - scoring.mcqScore) * 100) / 100)
-          : 'N/A';
+    const questionMarks: Array<number | string> = [];
+    if (includePerQuestionColumns && quizQuestionCount > 0) {
+      for (let qIndex = 0; qIndex < quizQuestionCount; qIndex += 1) {
+        const answer = reviewAnswers.find((entry) => entry.questionId?.endsWith(`-q${qIndex}`));
+        if (typeof answer?.awardedPoints === 'number' && Number.isFinite(answer.awardedPoints)) {
+          questionMarks.push(answer.awardedPoints);
+        } else {
+          questionMarks.push(resolved.isGraded ? '-' : 'Pending');
+        }
       }
-      gradingStatus = 'Graded';
-    } else if (!scoring.hasShortAnswers) {
-      const mcqMarksEarned = questions.length > 0 ? scoring.mcqScore : (Number(attempt.score) || 0);
-      marksObtained = mcqMarksEarned;
-      percentage = totalMarks > 0 ? Math.round((mcqMarksEarned / totalMarks) * 100 * 10) / 10 : 0;
-      shortQuestionMarks = 'N/A';
-      gradingStatus = 'Auto-Graded';
-    } else {
-      marksObtained = scoring.mcqScore;
-      percentage = totalMarks > 0 ? Math.round((scoring.mcqScore / totalMarks) * 100 * 10) / 10 : 0;
-      shortQuestionMarks = 'Pending';
-      gradingStatus = 'Pending Review';
     }
 
-    const mcqMarks: number | string = scoring.mcqCount > 0 || questions.length === 0
-      ? (questions.length > 0 ? scoring.mcqScore : (Number(attempt.score) || 0))
-      : 'N/A';
+    const marksObtained: number | string = resolved.isGraded && resolved.obtainedMarks !== null
+      ? resolved.obtainedMarks
+      : 'Pending';
+    const gradingStatus: MarkRow['gradingStatus'] = resolved.isGraded ? 'Graded' : 'Pending Review';
 
     const courseId = liveQuiz?.course_id || null;
     const courseTitle = courseId ? (courseTitleById.get(courseId) || 'General') : 'General';
@@ -194,11 +183,10 @@ async function buildRowsForQuizzes(
       courseTitle,
       quizTitle: reviewQuiz?.title || liveQuiz?.title || 'Unknown Exam',
       accessCode: liveQuiz?.access_code || '',
-      mcqMarks,
-      shortQuestionMarks,
+      totalQuestions: resolved.totalQuestions,
+      questionMarks,
       marksObtained,
-      totalMarks,
-      percentage,
+      totalMarks: resolved.maxScore,
       gradingStatus,
       violations: violationCount,
       submittedAt: formatSubmittedTimestamp(attempt.completed_at),
@@ -216,6 +204,14 @@ async function buildRowsForQuizzes(
     serialNumber: index + 1,
     ...row,
   }));
+}
+
+function headersForExport(exportData: Pick<MarksExportResult, 'questionHeaders'>): string[] {
+  return [
+    ...EXPORT_HEADERS_PREFIX,
+    ...(exportData.questionHeaders || []),
+    ...EXPORT_HEADERS_SUFFIX,
+  ];
 }
 
 export const exportService = {
@@ -266,7 +262,11 @@ export const exportService = {
     const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
     const shortAnswerCount = questions.filter((q: any) => isShortAnswerQuizQuestion(q)).length;
     const mcqCount = questions.length - shortAnswerCount;
-    const rows = await buildRowsForQuizzes([quiz], courseTitleById);
+    const questionHeaders = questions.map((q: any, idx: number) => {
+      const pts = questionPoints(q?.points);
+      return `Q${idx + 1} (${pts} ${pts === 1 ? 'mark' : 'marks'})`;
+    });
+    const rows = await buildRowsForQuizzes([quiz], courseTitleById, true, questions.length);
 
     return {
       scope: 'quiz',
@@ -274,6 +274,7 @@ export const exportService = {
       courseTitle,
       quizId: quiz.id,
       courseId: quiz.course_id || null,
+      questionHeaders,
       summary: {
         scope: 'quiz',
         title: quiz.title,
@@ -328,13 +329,14 @@ export const exportService = {
     }
 
     const courseTitleById = new Map<string, string>([[course.id, course.title]]);
-    const rows = await buildRowsForQuizzes(quizzes || [], courseTitleById);
+    const rows = await buildRowsForQuizzes(quizzes || [], courseTitleById, false, 0);
 
     return {
       scope: 'course',
       title: course.title,
       courseTitle: course.title,
       courseId: course.id,
+      questionHeaders: [],
       summary: {
         scope: 'course',
         title: course.title,
@@ -362,7 +364,7 @@ export const exportService = {
     throw exportError('Select a quiz or course to export marks.', 400);
   },
 
-  generateCSV(rows: MarkRow[]): string {
+  generateCSV(rows: MarkRow[], questionHeaders: string[] = []): string {
     const escapeCsvField = (field: string | number) => {
       const str = String(field);
       const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
@@ -372,9 +374,11 @@ export const exportService = {
       return neutralized;
     };
 
-    const csvLines = [EXPORT_HEADERS.join(',')];
+    const headers = headersForExport({ questionHeaders });
+    const csvLines = [headers.map(escapeCsvField).join(',')];
 
     for (const row of rows) {
+      const qCells = questionHeaders.map((_, idx) => escapeCsvField(row.questionMarks[idx] ?? 'Pending'));
       csvLines.push([
         row.serialNumber,
         escapeCsvField(row.studentName),
@@ -382,11 +386,10 @@ export const exportService = {
         escapeCsvField(row.courseTitle),
         escapeCsvField(row.quizTitle),
         escapeCsvField(row.accessCode),
-        escapeCsvField(row.mcqMarks),
-        escapeCsvField(row.shortQuestionMarks),
-        row.marksObtained,
+        row.totalQuestions,
+        ...qCells,
+        escapeCsvField(row.marksObtained),
         row.totalMarks,
-        row.percentage,
         escapeCsvField(row.gradingStatus),
         row.violations,
         escapeCsvField(row.submittedAt),
@@ -398,7 +401,8 @@ export const exportService = {
   },
 
   generateXLSX(exportData: MarksExportResult): Buffer {
-    const { rows, summary, title } = exportData;
+    const { rows, summary, title, questionHeaders } = exportData;
+    const headers = headersForExport(exportData);
     const dataRows: XlsxCellValue[][] = rows.map((row) => [
       row.serialNumber,
       row.studentName,
@@ -406,29 +410,34 @@ export const exportService = {
       row.courseTitle,
       row.quizTitle,
       row.accessCode,
-      row.mcqMarks,
-      row.shortQuestionMarks,
+      row.totalQuestions,
+      ...questionHeaders.map((_, idx) => row.questionMarks[idx] ?? 'Pending'),
       row.marksObtained,
       row.totalMarks,
-      row.percentage,
       row.gradingStatus,
       row.violations,
       row.submittedAt,
       row.teacherFeedback,
     ]);
 
-    const gradedRows = rows.filter((row) => row.gradingStatus !== 'Pending Review');
+    const gradedRows = rows.filter(
+      (row): row is MarkRow & { marksObtained: number } =>
+        row.gradingStatus === 'Graded' && typeof row.marksObtained === 'number',
+    );
     const pendingCount = rows.length - gradedRows.length;
     const avgMarks = gradedRows.length > 0
       ? Math.round((gradedRows.reduce((sum, r) => sum + r.marksObtained, 0) / gradedRows.length) * 100) / 100
-      : 0;
-    const avgPct = gradedRows.length > 0
-      ? Math.round((gradedRows.reduce((sum, r) => sum + r.percentage, 0) / gradedRows.length) * 10) / 10
-      : 0;
-    const highestPct = gradedRows.length > 0 ? Math.max(...gradedRows.map((r) => r.percentage)) : 0;
-    const lowestPct = gradedRows.length > 0 ? Math.min(...gradedRows.map((r) => r.percentage)) : 0;
-    const passCount = gradedRows.filter((r) => r.percentage >= 60).length;
-    const passRate = gradedRows.length > 0 ? Math.round((passCount / gradedRows.length) * 100 * 10) / 10 : 0;
+      : null;
+    const highestMarks = gradedRows.length > 0 ? Math.max(...gradedRows.map((r) => r.marksObtained)) : null;
+    const lowestMarks = gradedRows.length > 0 ? Math.min(...gradedRows.map((r) => r.marksObtained)) : null;
+
+    const formatMetric = (value: number | null) => {
+      if (value === null) return 'Pending';
+      if (summary.scope === 'quiz' && typeof summary.totalMarks === 'number' && summary.totalMarks > 0) {
+        return `${value} / ${summary.totalMarks}`;
+      }
+      return value;
+    };
 
     const summaryRows: XlsxCellValue[][] = [
       [summary.scope === 'quiz' ? 'Quiz Title' : 'Course Title', summary.title],
@@ -443,20 +452,18 @@ export const exportService = {
           ]
         : [['Total Quizzes', summary.quizCount ?? 0]]),
       ['Total Submissions', rows.length],
-      ['Graded / Auto-Graded', gradedRows.length],
-      ['Pending Manual Review', pendingCount],
-      ['Average Marks (Graded)', gradedRows.length > 0 ? avgMarks : 'Pending'],
-      ['Average Percentage (%)', gradedRows.length > 0 ? avgPct : 'Pending'],
-      ['Highest Percentage (%)', gradedRows.length > 0 ? highestPct : 'Pending'],
-      ['Lowest Percentage (%)', gradedRows.length > 0 ? lowestPct : 'Pending'],
-      ['Pass Rate (>= 60%)', gradedRows.length > 0 ? `${passRate}%` : 'Pending'],
+      ['Graded Submissions', gradedRows.length],
+      ['Pending Review', pendingCount],
+      ['Average Marks (Graded)', formatMetric(avgMarks)],
+      ['Highest Marks (Graded)', formatMetric(highestMarks)],
+      ['Lowest Marks (Graded)', formatMetric(lowestMarks)],
       ['Exported On', new Date().toISOString().split('T')[0]],
     ];
 
     return buildXlsxWorkbookFromSheets([
       {
         name: title,
-        headers: EXPORT_HEADERS,
+        headers,
         rows: dataRows,
       },
       {

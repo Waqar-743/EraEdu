@@ -172,14 +172,23 @@ export const getTeacherQuizDetails = asyncHandler(async (req: Request, res: Resp
 
 export const gradeSubmission = asyncHandler(async (req: Request, res: Response) => {
   const { submissionId } = req.params;
-  const { grade, feedback, questionGrades } = req.body;
+  const { grade, marks, obtainedMarks, feedback = '', questionGrades } = req.body;
   const teacherId = req.user!._id.toString();
 
-  await quizService.gradeSubmission(submissionId, teacherId, grade, feedback, questionGrades);
+  const resolvedMarks = marks !== undefined ? marks : obtainedMarks;
+  const result = await quizService.gradeSubmission(
+    submissionId,
+    teacherId,
+    grade,
+    feedback,
+    questionGrades,
+    resolvedMarks,
+  );
 
   res.status(200).json({
     success: true,
-    message: 'Grade saved successfully',
+    message: 'Marks saved successfully',
+    data: result,
   });
 });
 

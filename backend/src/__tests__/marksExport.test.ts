@@ -90,14 +90,15 @@ function createDbFixture() {
         quiz_id: 'quiz-ai-1',
         user_id: 'student-1',
         status: 'completed',
-        score: 2,
+        score: 0,
         max_score: 5,
+        teacher_marks: 4.5,
         teacher_grade: 90,
         teacher_feedback: 'Strong answer on agents',
         completed_at: '2026-12-08T10:30:00.000Z',
         teacher_quiz_snapshot: { id: 'quiz-ai-1', title: 'Agentic AI Quiz 1', questions: mixedQuestions },
         answers: [
-          { questionId: 'quiz-ai-1-q0', selectedAnswer: 0, isCorrect: true, questionType: 'multipleChoice', answerVersion: 2 },
+          { questionId: 'quiz-ai-1-q0', selectedAnswer: 0, isCorrect: null, questionType: 'multipleChoice', awardedPoints: 2, manuallyGraded: true, answerVersion: 2 },
           { questionId: 'quiz-ai-1-q1', selectedAnswer: 'LLM plans tasks', isCorrect: null, questionType: 'shortAnswer', awardedPoints: 2.5, manuallyGraded: true, answerVersion: 2 },
         ],
       },
@@ -106,14 +107,15 @@ function createDbFixture() {
         quiz_id: 'quiz-ai-1',
         user_id: 'student-2',
         status: 'completed',
-        score: 2,
+        score: 0,
         max_score: 5,
+        teacher_marks: null,
         teacher_grade: null,
         teacher_feedback: null,
         completed_at: '2026-12-08T11:00:00.000Z',
         teacher_quiz_snapshot: { id: 'quiz-ai-1', title: 'Agentic AI Quiz 1', questions: mixedQuestions },
         answers: [
-          { questionId: 'quiz-ai-1-q0', selectedAnswer: 0, isCorrect: true, questionType: 'multipleChoice', answerVersion: 2 },
+          { questionId: 'quiz-ai-1-q0', selectedAnswer: 0, isCorrect: null, questionType: 'multipleChoice', answerVersion: 2 },
           { questionId: 'quiz-ai-1-q1', selectedAnswer: 'Handles tool calls', isCorrect: null, questionType: 'shortAnswer', answerVersion: 2 },
         ],
       },
@@ -122,14 +124,15 @@ function createDbFixture() {
         quiz_id: 'quiz-db-1',
         user_id: 'student-1',
         status: 'completed',
-        score: 5,
+        score: 0,
         max_score: 5,
+        teacher_marks: null,
         teacher_grade: null,
         teacher_feedback: null,
         completed_at: '2026-12-08T12:00:00.000Z',
         teacher_quiz_snapshot: { id: 'quiz-db-1', title: 'SQL Basics', questions: mcqQuestions },
         answers: [
-          { questionId: 'quiz-db-1-q0', selectedAnswer: 0, isCorrect: true, questionType: 'multipleChoice', answerVersion: 2 },
+          { questionId: 'quiz-db-1-q0', selectedAnswer: 0, isCorrect: null, questionType: 'multipleChoice', answerVersion: 2 },
         ],
       },
     ],
@@ -179,7 +182,7 @@ const app = express();
 app.use('/api/analytics', analyticsRoutes);
 app.use(errorHandler);
 
-describe('per-quiz and per-course Excel (.xlsx) & CSV marks export', () => {
+describe('per-quiz and per-course Excel (.xlsx) & CSV marks export (marks only, no percentages)', () => {
   beforeEach(() => {
     mockFrom.mockReset();
     createDbFixture();
@@ -209,7 +212,7 @@ describe('per-quiz and per-course Excel (.xlsx) & CSV marks export', () => {
     expect(otherCourse.status).toBe(403);
   });
 
-  it('exports a valid multi-sheet Excel (.xlsx) workbook for a specific quiz with student details and marks', async () => {
+  it('exports a valid multi-sheet Excel (.xlsx) workbook for a specific quiz with per-question marks and no percentages', async () => {
     const res = await request(app)
       .get('/api/analytics/teacher/export-marks?quizId=quiz-ai-1&format=xlsx')
       .set('Authorization', token('teacher-1'))
@@ -241,23 +244,28 @@ describe('per-quiz and per-course Excel (.xlsx) & CSV marks export', () => {
     expect(sheet1).toContain('Sr. No.');
     expect(sheet1).toContain('Student Name');
     expect(sheet1).toContain('Student Email');
+    expect(sheet1).toContain('Q1 (2 marks)');
+    expect(sheet1).toContain('Q2 (3 marks)');
     expect(sheet1).toContain('Waqar Ahmed');
     expect(sheet1).toContain('waqar@eraedu.test');
     expect(sheet1).toContain('Ayesha Khan');
     expect(sheet1).toContain('ayesha@eraedu.test');
     expect(sheet1).toContain('4821');
-    expect(sheet1).toContain('<v>4.5</v>'); // 2 MCQ + 2.5 manual short answer
-    expect(sheet1).toContain('<v>90</v>');
+    expect(sheet1).toContain('<v>4.5</v>');
     expect(sheet1).toContain('Pending Review');
     expect(sheet1).toContain('Strong answer on agents');
+    expect(sheet1).not.toContain('Percentage');
+    expect(sheet1).not.toContain('Auto-Graded');
     expect(sheet1).not.toContain('SQL Basics');
 
     const sheet2 = files.get('xl/worksheets/sheet2.xml')!;
     expect(sheet2).toContain('Agentic AI Quiz 1');
-    expect(sheet2).toContain('Pending Manual Review');
+    expect(sheet2).toContain('4.5 / 5');
+    expect(sheet2).not.toContain('Percentage');
+    expect(sheet2).not.toContain('Pass Rate');
   });
 
-  it('exports per-quiz CSV with proper student details, marks breakdown, and serial numbers', async () => {
+  it('exports per-quiz CSV with proper student details, per-question marks, and zero percentages', async () => {
     const res = await request(app)
       .get('/api/analytics/teacher/export-marks?quizId=quiz-ai-1&format=csv')
       .set('Authorization', token('teacher-1'));
@@ -265,13 +273,14 @@ describe('per-quiz and per-course Excel (.xlsx) & CSV marks export', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/csv/i);
     expect(res.headers['x-export-row-count']).toBe('2');
-    expect(res.text).toContain('Sr. No.,Student Name,Student Email,Course,Quiz Title,Access Code,MCQ Marks,Short Question Marks,Marks Obtained,Total Marks,Percentage (%),Grading Status,Violations,Submitted At,Teacher Feedback');
-    expect(res.text).toContain('1,Ayesha Khan,ayesha@eraedu.test,Agentic AI,Agentic AI Quiz 1,4821,2,Pending,2,5,40,Pending Review,0,2026-12-08 11:00,');
-    expect(res.text).toContain('2,Waqar Ahmed,waqar@eraedu.test,Agentic AI,Agentic AI Quiz 1,4821,2,2.5,4.5,5,90,Graded,2,2026-12-08 10:30,Strong answer on agents');
+    expect(res.text).toContain('Sr. No.,Student Name,Student Email,Course,Quiz Title,Access Code,Total Questions,Q1 (2 marks),Q2 (3 marks),Marks Obtained,Total Marks,Grading Status,Violations,Submitted At,Teacher Feedback');
+    expect(res.text).toContain('1,Ayesha Khan,ayesha@eraedu.test,Agentic AI,Agentic AI Quiz 1,4821,2,Pending,Pending,Pending,5,Pending Review,0,2026-12-08 11:00,');
+    expect(res.text).toContain('2,Waqar Ahmed,waqar@eraedu.test,Agentic AI,Agentic AI Quiz 1,4821,2,2,2.5,4.5,5,Graded,2,2026-12-08 10:30,Strong answer on agents');
+    expect(res.text).not.toContain('Percentage');
     expect(res.text).not.toContain('SQL Basics');
   });
 
-  it('exports per-course Excel workbook strictly scoped to the selected course', async () => {
+  it('exports per-course Excel workbook strictly scoped to the selected course with Pending Review for ungraded MCQs', async () => {
     const res = await request(app)
       .get('/api/analytics/teacher/export-marks?courseId=course-db&format=xlsx')
       .set('Authorization', token('teacher-1'))
@@ -287,7 +296,9 @@ describe('per-quiz and per-course Excel (.xlsx) & CSV marks export', () => {
     const files = extractZipFiles(res.body as Buffer);
     const sheet1 = files.get('xl/worksheets/sheet1.xml')!;
     expect(sheet1).toContain('SQL Basics');
-    expect(sheet1).toContain('Auto-Graded');
+    expect(sheet1).toContain('Pending Review');
+    expect(sheet1).not.toContain('Auto-Graded');
+    expect(sheet1).not.toContain('Percentage');
     expect(sheet1).not.toContain('Agentic AI Quiz 1');
   });
 });
