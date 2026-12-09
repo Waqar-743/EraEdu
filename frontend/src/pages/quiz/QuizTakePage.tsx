@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/authStore';
 import { INTEGRITY_SAVED, queueIntegrityEvent } from '../../services/integrityOutbox';
 import toast from 'react-hot-toast';
 import { ClockIcon, CheckCircleIcon, ExclamationTriangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
+import { getErrorMessage } from '../../utils/errorMessage';
 
 // Face models are large. Load them only for quizzes where monitoring is on,
 // so normal quizzes become ready without downloading ML code.
@@ -67,8 +68,8 @@ const formatTime = (seconds: number) => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
-const apiErrorMessage = (error: any, fallback: string) =>
-  error?.response?.data?.error?.message || error?.response?.data?.message || fallback;
+const apiErrorMessage = (error: unknown, fallback: string) =>
+  getErrorMessage(error, fallback);
 
 type ViolationType =
   | 'TAB_SWITCH'

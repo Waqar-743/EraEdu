@@ -8,6 +8,7 @@ import {
   type AssessmentQuestionType,
 } from '../../../services/questionAssessment';
 import { downloadQuizMarks } from '../../../services/marksExport';
+import { getErrorMessage } from '../../../utils/errorMessage';
 import toast from 'react-hot-toast';
 import {
   PlusIcon,
@@ -151,7 +152,7 @@ const TeacherQuizzes = () => {
       }
       toast.success(`Downloaded "${quiz.title}" marks (Excel)!`);
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to download quiz marks.');
+      toast.error(getErrorMessage(error, 'Failed to download quiz marks.'));
     } finally {
       setDownloadingQuizId(null);
     }
@@ -217,8 +218,8 @@ const TeacherQuizzes = () => {
       const response = await api.get('/courses/teacher/questions');
       setBankQuestions(response.data.data || []);
       setBankError(null);
-    } catch {
-      setBankError('Question bank could not be loaded. Please try again.');
+    } catch (error) {
+      setBankError(getErrorMessage(error, 'Question bank could not be loaded. Please try again.'));
     } finally {
       setBankLoading(false);
     }
@@ -242,8 +243,7 @@ const TeacherQuizzes = () => {
       setQuizzes(response.data.data || []);
     } catch (error: any) {
       console.error('Error fetching exams:', error);
-      const message = error.response?.data?.message || 'Failed to load exams';
-      toast.error(message);
+      toast.error(getErrorMessage(error, 'Failed to load exams.'));
       setQuizzes([]);
     } finally {
       setLoading(false);
@@ -256,6 +256,7 @@ const TeacherQuizzes = () => {
       setTeacherCourses(response.data.data || []);
     } catch (error) {
       console.error('Error fetching teacher courses:', error);
+      toast.error(getErrorMessage(error, 'Failed to load your courses.'));
       setTeacherCourses([]);
     }
   };
@@ -283,7 +284,7 @@ const TeacherQuizzes = () => {
       setCreatingCourse(false);
       toast.success('Course created and selected');
     } catch (error: any) {
-      toast.error(error.response?.data?.message || error.response?.data?.error?.message || 'Unable to create the course');
+      toast.error(getErrorMessage(error, 'Unable to create the course.'));
     } finally {
       setCreatingCourseLoading(false);
     }
@@ -439,8 +440,7 @@ const TeacherQuizzes = () => {
       fetchQuizzes();
     } catch (error: any) {
       console.error('Save Exam Error:', error);
-      const message = error.response?.data?.error?.message || error.response?.data?.message || error.message || 'Failed to save exam';
-      toast.error(message);
+      toast.error(getErrorMessage(error, 'Failed to save exam.'));
     }
   };
 
@@ -452,7 +452,7 @@ const TeacherQuizzes = () => {
       toast.success('Exam deleted');
       setQuizzes(quizzes.filter((q) => q._id !== quiz._id));
     } catch (error) {
-      toast.error((error as any).response?.data?.error?.message || 'Failed to delete exam');
+      toast.error(getErrorMessage(error, 'Failed to delete exam.'));
     }
   };
 

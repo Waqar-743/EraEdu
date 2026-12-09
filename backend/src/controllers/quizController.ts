@@ -216,7 +216,8 @@ export const getQuizForTopic = asyncHandler(async (req: Request, res: Response) 
   const topicId = req.params.topicId || req.body?.topicId;
   const difficulty = req.body?.difficulty || req.query.difficulty;
   if (typeof topicId !== 'string' || !topicId) {
-    res.status(400).json({ success: false, message: 'Topic ID is required' });
+    const message = 'Topic ID is required.';
+    res.status(400).json({ success: false, message, error: { message } });
     return;
   }
   

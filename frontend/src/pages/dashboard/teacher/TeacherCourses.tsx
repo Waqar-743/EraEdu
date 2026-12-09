@@ -7,6 +7,7 @@ import { useAuthStore } from '../../../store/authStore';
 import toast from 'react-hot-toast';
 import { parseCourseCapacity } from '../../../utils/courseCapacity';
 import { parseCourseCategory, MAX_COURSE_CATEGORY_LENGTH } from '../../../utils/courseCategory';
+import { getErrorMessage } from '../../../utils/errorMessage';
 import {
   PlusIcon,
   MagnifyingGlassIcon,
@@ -74,7 +75,7 @@ const TeacherCourses = () => {
       toast.success(`Exported ${course.title} marks (${format.toUpperCase()})!`);
       setExportCourse(null);
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to export course marks.');
+      toast.error(getErrorMessage(error, 'Failed to export course marks.'));
     } finally {
       setExportingFormat(null);
     }
@@ -94,7 +95,9 @@ const TeacherCourses = () => {
       setCourses(response.data.data || []);
     } catch (error: any) {
       console.error('Error fetching courses:', error);
-      setLoadError(error.response?.data?.error?.message || 'Failed to load courses. Please retry.');
+      const message = getErrorMessage(error, 'Failed to load courses. Please retry.');
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -142,7 +145,7 @@ const TeacherCourses = () => {
       setEditingCourse(null);
       await fetchCourses();
     } catch (error: any) {
-      toast.error(error.response?.data?.error?.message || 'Failed to update course');
+      toast.error(getErrorMessage(error, 'Failed to update course.'));
     } finally {
       setSavingEdit(false);
     }
@@ -161,7 +164,7 @@ const TeacherCourses = () => {
       toast.success('Course deleted successfully');
       setCourses(courses.filter((c) => c._id !== courseToDelete._id));
     } catch (error: any) {
-      toast.error(error.response?.data?.error?.message || 'Failed to delete course');
+      toast.error(getErrorMessage(error, 'Failed to delete course.'));
     } finally {
       setDeleteModalOpen(false);
       setCourseToDelete(null);

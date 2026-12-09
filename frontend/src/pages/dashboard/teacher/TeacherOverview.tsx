@@ -11,6 +11,7 @@ import {
   type MarksExportFormat,
 } from '../../../services/marksExport';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../../../utils/errorMessage';
 import {
   BarChart,
   Bar,
@@ -103,18 +104,6 @@ const TeacherOverview = () => {
   const [exportCourses, setExportCourses] = useState<ExportCourseOption[]>([]);
   const [selectedExportQuizId, setSelectedExportQuizId] = useState('');
   const [selectedExportCourseId, setSelectedExportCourseId] = useState('');
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
-
-  const handleUpgrade = useCallback(async () => {
-    setCheckoutLoading(true);
-    try {
-      const response = await api.post('/safepay/checkout');
-      window.location.assign(response.data.data.url);
-    } catch (error: any) {
-      toast.error(error.response?.data?.error?.message || 'Unable to open Safepay checkout. Please try again.');
-      setCheckoutLoading(false);
-    }
-  }, []);
 
   const openExportModal = useCallback(async () => {
     setExportModalOpen(true);
@@ -130,8 +119,8 @@ const TeacherOverview = () => {
       setExportCourses(courses);
       setSelectedExportQuizId((prev) => (prev && quizzes.some((q) => q._id === prev) ? prev : (quizzes[0]?._id || '')));
       setSelectedExportCourseId((prev) => (prev && courses.some((c) => c._id === prev) ? prev : (courses[0]?._id || '')));
-    } catch {
-      toast.error('Could not load your quizzes and courses for export. Please retry.');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Could not load your quizzes and courses for export. Please retry.'));
     } finally {
       setExportOptionsLoading(false);
     }
@@ -169,7 +158,7 @@ const TeacherOverview = () => {
       toast.success(`Downloaded "${selectedCourse.title}" marks (${exportFormat.toUpperCase()})!`);
       setExportModalOpen(false);
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to export marks. Please try again.');
+      toast.error(getErrorMessage(error, 'Failed to export marks. Please try again.'));
     } finally {
       setExporting(false);
     }
@@ -189,7 +178,7 @@ const TeacherOverview = () => {
       setActivity(data.data);
     } catch (error: any) {
       setActivity([]);
-      setActivityError(error.response?.data?.error?.message || error.message || 'Could not load recent activity.');
+      setActivityError(getErrorMessage(error, 'Could not load recent activity.'));
     } finally {
       setActivityLoading(false);
     }
@@ -210,7 +199,7 @@ const TeacherOverview = () => {
     } catch (error: any) {
       setStats(null);
       setCoursePerformance([]);
-      setStatsError(error.response?.data?.error?.message || error.message || 'Could not load teacher analytics.');
+      setStatsError(getErrorMessage(error, 'Could not load teacher analytics.'));
     } finally {
       setLoading(false);
     }
@@ -241,28 +230,6 @@ const TeacherOverview = () => {
       {/* HERO — Shared illustrated workspace */}
 <WorkspaceHero role="teacher" greeting="Welcome," name={user?.name} description="Create assessments, manage your courses, and give students useful feedback." >
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={handleUpgrade}
-                disabled={checkoutLoading}
-                className="
-                  group inline-flex items-center gap-2 rounded-full
-                  bg-gradient-to-r from-primary-400 to-primary-500 pl-5 pr-1.5 py-1.5
-                  text-[13px] font-semibold text-ink-950
-                  transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]
-                  hover:from-primary-300 hover:to-accent-300 active:scale-[0.98] disabled:opacity-60
-                  shadow-[0_8px_30px_-10px_rgba(16,185,129,0.8)]
-                "
-              >
-                <span>{checkoutLoading ? 'Opening Safepay…' : 'Institution plan · PKR 4,999/month'}</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-950/10 ring-1 ring-primary-950/10 transition-all duration-500 group-hover:translate-x-0.5 group-hover:-translate-y-[1px]">
-                  {checkoutLoading ? (
-                    <span className="h-3.5 w-3.5 animate-spin rounded-full border border-ink-900/40 border-t-ink-900" />
-                  ) : (
-                    <Stroke d="M5 12h14 M13 6l6 6-6 6" size={13} />
-                  )}
-                </span>
-              </button>
-
               <button
                 onClick={() => void openExportModal()}
                 disabled={exporting}
