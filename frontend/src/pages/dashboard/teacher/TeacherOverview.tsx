@@ -10,6 +10,7 @@ import {
   type MarksExportFormat,
 } from '../../../services/marksExport';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../../../utils/errorMessage';
 import {
   BarChart,
   Bar,
@@ -119,8 +120,8 @@ const TeacherOverview = () => {
       setSelectedExportCourseId((current) =>
         courses.some((c: { _id: string }) => c._id === current) ? current : (courses[0]?._id || '')
       );
-    } catch {
-      toast.error('Could not load your quizzes and courses for export.');
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Could not load your quizzes and courses for export.'));
       setExportQuizzes([]);
       setExportCourses([]);
     } finally {
@@ -160,7 +161,7 @@ const TeacherOverview = () => {
       toast.success(`Exported ${selectedCourse.title} marks (${exportFormat.toUpperCase()})!`);
       setExportModalOpen(false);
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to export marks. Please try again.');
+      toast.error(getErrorMessage(error, 'Failed to export marks. Please try again.'));
     } finally {
       setExporting(false);
     }
@@ -180,7 +181,7 @@ const TeacherOverview = () => {
       setActivity(data.data);
     } catch (error: any) {
       setActivity([]);
-      setActivityError(error.response?.data?.error?.message || error.message || 'Could not load recent activity.');
+      setActivityError(getErrorMessage(error, 'Could not load recent activity.'));
     } finally {
       setActivityLoading(false);
     }
@@ -201,7 +202,7 @@ const TeacherOverview = () => {
     } catch (error: any) {
       setStats(null);
       setCoursePerformance([]);
-      setStatsError(error.response?.data?.error?.message || error.message || 'Could not load teacher analytics.');
+      setStatsError(getErrorMessage(error, 'Could not load teacher analytics.'));
     } finally {
       setLoading(false);
     }

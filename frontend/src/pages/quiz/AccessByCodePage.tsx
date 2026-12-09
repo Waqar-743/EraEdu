@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KeyIcon, ArrowRightIcon, ExclamationCircleIcon } from '@heroicons/react/24/outline';
 import api from '../../services/api';
+import { getErrorMessage } from '../../utils/errorMessage';
 import toast from 'react-hot-toast';
 
 const AccessByCodePage = () => {
@@ -20,8 +21,10 @@ const AccessByCodePage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (code.length !== 8) {
-      setError('Please enter a valid 8-character code');
+    if (code.length < 4) {
+      const msg = 'Please enter a valid exam code.';
+      setError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -33,7 +36,7 @@ const AccessByCodePage = () => {
       setQuizDetails(response.data.data);
       toast.success('Exam found!');
     } catch (err: any) {
-      const message = err.response?.data?.error?.message || 'Invalid or expired code';
+      const message = getErrorMessage(err, 'Incorrect or expired exam code. Please check and try again.');
       setError(message);
       toast.error(message);
     } finally {
@@ -105,7 +108,7 @@ const AccessByCodePage = () => {
 
               <button
                 type="submit"
-                disabled={loading || code.length !== 8}
+                disabled={loading}
                 className="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-semibold text-white bg-primary-700 hover:bg-primary-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {loading ? (

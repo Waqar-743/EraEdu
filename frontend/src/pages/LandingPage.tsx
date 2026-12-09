@@ -4,6 +4,7 @@ import { Brand } from '../components/shared';
 import { useReveal } from '../hooks/useReveal';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../utils/errorMessage';
 
 /* ──────────────────────────────────────────────────────────────────────────
    Vibe: Ethereal Glass · Layout: Asymmetrical Bento + Editorial Split
@@ -262,7 +263,7 @@ const Hero = () => (
 
         <div className="reveal reveal-delay-3 mt-10 flex flex-wrap items-center justify-center gap-3">
           <Link to="/register" className="btn-island-primary">
-            <span className="pr-1">Start free trial</span>
+            <span className="pr-1">Get started free</span>
             <span className="btn-icon bg-white/15">
               <Arrow />
             </span>
@@ -276,7 +277,7 @@ const Hero = () => (
         </div>
 
         <p className="reveal reveal-delay-4 mt-6 text-xs text-ink-400">
-          No credit card · Five free assessment trials · Built for thoughtful educators
+          No credit card · Unlimited exams &amp; quizzes · Built for thoughtful educators
         </p>
       </div>
 
@@ -834,7 +835,7 @@ const Pricing = () => {
   const startCheckout = async () => {
     setCheckoutLoading(true);
     try { const response = await api.post('/safepay/checkout'); window.location.assign(response.data.data.url); }
-    catch (error: any) { toast.error(error.response?.data?.error?.message || 'Please sign in with a teacher account to continue.'); setCheckoutLoading(false); }
+    catch (error: any) { toast.error(getErrorMessage(error, 'Please sign in with a teacher account to continue.')); setCheckoutLoading(false); }
   };
 
   return (

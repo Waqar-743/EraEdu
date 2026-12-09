@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { PlusIcon, CheckIcon, ArrowLeftIcon } from '@heroicons/react/24/outline';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import { getErrorMessage } from '../../utils/errorMessage';
 
 type QuestionType = 'multipleChoice' | 'shortAnswer';
 type Difficulty = 'Easy' | 'Medium' | 'Hard';
@@ -75,7 +76,7 @@ const CreateQuestionPage = () => {
       setOptions(['', '', '', '']);
       setCorrectAnswerIndex(0);
     } catch (error: any) {
-      toast.error(error.response?.data?.error?.message || 'Failed to create question');
+      toast.error(getErrorMessage(error, 'Failed to create question.'));
     } finally {
       setLoading(false);
     }

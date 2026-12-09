@@ -333,8 +333,8 @@ export function resolveAttemptMarks(
   };
 }
 
-function submissionError(message: string) {
-  return Object.assign(new Error(message), { statusCode: 400 });
+function submissionError(message: string, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode });
 }
 
 function questionIndexFromId(questionId: unknown, quizId: string): number {
@@ -426,7 +426,7 @@ export function answersForReview(attempt: { id: string; answers?: any[] }, quiz:
     try {
       const questionIndex = questionIndexFromId(answer?.questionId, quiz.id);
       const question = questions[questionIndex];
-      if (!question) throw new Error('Unknown question');
+      if (!question) throw submissionError('Unknown question', 400);
 
       const hasAwardedPoints = typeof answer?.awardedPoints === 'number' && Number.isFinite(answer.awardedPoints) && answer.awardedPoints >= 0;
       const awardedFields = hasAwardedPoints
@@ -498,6 +498,21 @@ function teacherAttemptError(error: any): never {
   }
   if (message === 'Course is not published') {
     throw Object.assign(new Error('This exam\'s course is not published yet. Ask your teacher to publish the course before starting the exam.'), { statusCode: 403 });
+  }
+  if (message === 'Exam is unavailable') {
+    throw Object.assign(new Error('This exam is currently unavailable or inactive. Please check with your teacher.'), { statusCode: 403 });
+  }
+  if (message === 'Exam has not started') {
+    throw Object.assign(new Error('This exam has not started yet. Please wait until the scheduled start time.'), { statusCode: 403 });
+  }
+  if (message === 'Exam has expired') {
+    throw Object.assign(new Error('This exam has expired and is no longer accepting submissions.'), { statusCode: 409 });
+  }
+  if (message === 'Exam has no questions') {
+    throw Object.assign(new Error('This exam has no questions yet. Please contact your teacher.'), { statusCode: 400 });
+  }
+  if (message === 'Student account is unavailable') {
+    throw Object.assign(new Error('Your student account is currently unavailable. Please contact an administrator.'), { statusCode: 403 });
   }
   const statusCode = /already submitted|deadline|expired/i.test(message) ? 409
     : /unavailable|not enrolled|has not started|student account/i.test(message) ? 403
@@ -987,7 +1002,7 @@ export const quizService = {
     const existing = await findCreatedQuiz(teacherId, creationId);
     if (existing) return createdQuizResponse(existing);
     if (!data.courseId) {
-      throw new Error('Course is required to create a quiz');
+      throw Object.assign(new Error('Please select a course before creating an exam.'), { statusCode: 400 });
     }
     const bankIds = data.bankQuestionIds === undefined ? [] : data.bankQuestionIds;
     if (!Array.isArray(bankIds) || bankIds.some((id) => typeof id !== 'string' || !id.trim()) || new Set(bankIds).size !== bankIds.length) {
@@ -1214,7 +1229,12 @@ export const quizService = {
       .eq('access_code', code)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (!quiz) throw Object.assign(new Error('Invalid exam code'), { statusCode: 404 });
+    if (!quiz) {
+      throw Object.assign(
+        new Error('Incorrect exam code. Please check the 4-digit code from your teacher and try again.'),
+        { statusCode: 404 }
+      );
+    }
 
     const { data: attempt, error: startError } = await supabase.rpc('start_teacher_attempt', {
       p_student_id: userId,
@@ -1316,7 +1336,7 @@ export const quizService = {
       .single();
 
     if (error || !attempt) {
-      throw new Error('Attempt not found');
+      throw Object.assign(new Error('Exam attempt not found.'), { statusCode: 404 });
     }
 
     if (!attempt.topic_id && attempt.status === 'in-progress') {
@@ -1381,7 +1401,7 @@ export const quizService = {
     const isTeacherOwner = !!reviewQuiz && reviewQuiz.teacher_id === userId;
 
     if (!isStudentOwner && !(userRole === 'teacher' && isTeacherOwner) && userRole !== 'admin') {
-      throw new Error('Unauthorized to view this attempt');
+      throw Object.assign(new Error('Unauthorized: you do not have permission to view this attempt.'), { statusCode: 403 });
     }
 
     // Teacher/admin review remains unavailable until the attempt has finished.
@@ -1575,7 +1595,7 @@ export const quizService = {
       .single();
 
     if (error || !quiz) {
-      throw new Error('Exam not found');
+      throw Object.assign(new Error('Exam not found.'), { statusCode: 404 });
     }
 
     return {
@@ -1623,7 +1643,7 @@ export const quizService = {
       .single();
 
     if (!attempt) {
-      throw new Error('Submission not found');
+      throw Object.assign(new Error('Submission not found.'), { statusCode: 404 });
     }
 
     const { data: quiz } = await supabase
@@ -1633,7 +1653,7 @@ export const quizService = {
       .single();
 
     if (!quiz || quiz.teacher_id !== teacherId) {
-      throw new Error('Unauthorized');
+      throw Object.assign(new Error('Unauthorized: you do not have permission to grade this submission.'), { statusCode: 403 });
     }
 
     if (attempt.status !== 'completed') {
@@ -1791,7 +1811,7 @@ export const quizService = {
       .single();
 
     if (attemptError || !attempt) {
-      throw new Error('Exam attempt not found');
+      throw Object.assign(new Error('Exam attempt not found.'), { statusCode: 404 });
     }
 
     // Code-based teacher exams are finalized from their immutable snapshot

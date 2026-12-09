@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { CheckCircleIcon, TrophyIcon, ArrowLeftIcon } from '@heroicons/react/24/solid';
 import { ClockIcon, ExclamationTriangleIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { PostQuizFeedbackModal } from '../../components/shared';
+import { getErrorMessage } from '../../utils/errorMessage';
 
 interface Violation {
   type?: string;
@@ -95,10 +96,7 @@ const TeacherQuizResultsPage = () => {
         if (!response.data?.data) throw new Error('Invalid exam result response');
         if (active) setResult(response.data.data);
       } catch (err: unknown) {
-        const responseError = err as { response?: { data?: { message?: unknown; error?: { message?: unknown } } } };
-        const message = responseError.response?.data?.error?.message
-          ?? responseError.response?.data?.message;
-        if (active) setError(typeof message === 'string' ? message : 'Failed to load results');
+        if (active) setError(getErrorMessage(err, 'Failed to load results.'));
       } finally {
         if (active) setLoading(false);
       }

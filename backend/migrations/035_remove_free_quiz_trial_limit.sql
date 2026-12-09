@@ -12,5 +12,21 @@ ALTER TABLE public.users
 ALTER TABLE public.organizations
   DROP CONSTRAINT IF EXISTS organizations_free_assessment_trials_used_check;
 
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'organizations' AND column_name = 'free_assessment_trials_used'
+  ) THEN
+    UPDATE public.organizations SET free_assessment_trials_used = 0 WHERE COALESCE(free_assessment_trials_used, 0) <> 0;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'free_assessment_trials_used'
+  ) THEN
+    UPDATE public.users SET free_assessment_trials_used = 0 WHERE COALESCE(free_assessment_trials_used, 0) <> 0;
+  END IF;
+END $$;
+
 NOTIFY pgrst, 'reload schema';
 COMMIT;
